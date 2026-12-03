@@ -416,8 +416,10 @@ static ui::Block *wm_block_splash_create(bContext *C, ARegion *region, void * /*
 
     button_func_set(but, [block](bContext &C) { wm_block_splash_close(&C, block); });
 
+    const std::string version_label = std::string(BKE_blender_version_string()) + " " +
+                                      BLENDER_EDITION_NAME;
     wm_block_splash_add_label(block,
-                              BKE_blender_version_string(),
+                              version_label.c_str(),
                               splash_width - 8.0 * UI_SCALE_FAC,
                               splash_height - 13.0 * UI_SCALE_FAC);
   }
@@ -608,7 +610,7 @@ static ui::Block *wm_block_about_create(bContext *C, ARegion *region, void * /*a
 
   ui::Layout &col = layout.column(true);
 
-  uiItemL_ex(&col, IFACE_("Blender"), ICON_NONE, true, false);
+  uiItemL_ex(&col, "Blender " BLENDER_EDITION_NAME, ICON_NONE, true, false);
 
   MenuType *mt = WM_menutype_find("WM_MT_splash_about", true);
   if (mt) {

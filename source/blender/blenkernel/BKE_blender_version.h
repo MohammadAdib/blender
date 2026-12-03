@@ -25,6 +25,9 @@ namespace blender {
 #define BLENDER_VERSION_PATCH 0
 /** Blender release cycle stage: alpha/beta/rc/release. */
 #define BLENDER_VERSION_CYCLE release
+/** Name of this edition of Blender, shown in the interface next to the version. */
+#define BLENDER_EDITION_NAME "Mo Edition"
+
 /** Blender release type suffix. LTS or blank. */
 #define BLENDER_VERSION_SUFFIX
 
