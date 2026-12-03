@@ -50,7 +50,11 @@ static void foreach_ID_link(ModifierData *md, Object *ob, IDWalkFunc walk, void 
 static void update_depsgraph(ModifierData *md, const ModifierUpdateDepsgraphContext *ctx)
 {
   MirrorModifierData *mmd = reinterpret_cast<MirrorModifierData *>(md);
-  if (mmd->mirror_ob != nullptr) {
+  if (mmd->use_global) {
+    /* The result depends on where the object is relative to the world origin. */
+    DEG_add_depends_on_transform_relation(ctx->node, "Mirror Modifier");
+  }
+  else if (mmd->mirror_ob != nullptr) {
     DEG_add_object_relation(ctx->node, mmd->mirror_ob, DEG_OB_COMP_TRANSFORM, "Mirror Modifier");
     DEG_add_depends_on_transform_relation(ctx->node, "Mirror Modifier");
   }
@@ -120,9 +124,26 @@ static Mesh *modify_mesh(ModifierData *md, const ModifierEvalContext *ctx, Mesh 
   Mesh *result;
   MirrorModifierData *mmd = reinterpret_cast<MirrorModifierData *>(md);
 
+  /* Used to draw the bounds of every mirrored copy. */
+  if (md->runtime == nullptr) {
+    md->runtime = MEM_new<MirrorModifierRuntime>(__func__);
+  }
+  static_cast<MirrorModifierRuntime *>(md->runtime)->input_bounds = mesh->bounds_min_max();
+
   result = mirrorModifier__doMirror(mmd, ctx->object, mesh);
 
   return result;
+}
+
+static void free_runtime_data(void *runtime_data)
+{
+  MEM_delete(static_cast<MirrorModifierRuntime *>(runtime_data));
+}
+
+static void free_data(ModifierData *md)
+{
+  free_runtime_data(md->runtime);
+  md->runtime = nullptr;
 }
 
 static void panel_draw(const bContext * /*C*/, Panel *panel)
@@ -162,7 +183,10 @@ static void panel_draw(const bContext * /*C*/, Panel *panel)
 
   col.separator();
 
-  col.prop(ptr, "mirror_object", UI_ITEM_NONE, std::nullopt, ICON_NONE);
+  col.prop(ptr, "use_mirror_global", UI_ITEM_NONE, std::nullopt, ICON_NONE);
+  row = &col.row(true);
+  row->active_set(!RNA_boolean_get(ptr, "use_mirror_global"));
+  row->prop(ptr, "mirror_object", UI_ITEM_NONE, std::nullopt, ICON_NONE);
 
   col.prop(
       ptr, "use_clip", UI_ITEM_NONE, CTX_IFACE_(BLT_I18NCONTEXT_ID_MESH, "Clipping"), ICON_NONE);
@@ -245,14 +269,14 @@ ModifierTypeInfo modifierType_Mirror = {
 
     /*init_data*/ init_data,
     /*required_data_mask*/ nullptr,
-    /*free_data*/ nullptr,
+    /*free_data*/ free_data,
     /*is_disabled*/ nullptr,
     /*update_depsgraph*/ update_depsgraph,
     /*depends_on_time*/ nullptr,
     /*depends_on_normals*/ nullptr,
     /*foreach_ID_link*/ foreach_ID_link,
     /*foreach_tex_link*/ nullptr,
-    /*free_runtime_data*/ nullptr,
+    /*free_runtime_data*/ free_runtime_data,
     /*panel_register*/ panel_register,
     /*blend_write*/ nullptr,
     /*blend_read*/ nullptr,

@@ -115,6 +115,17 @@ void BKE_mesh_mirror_apply_mirror_on_axis(Main *bmain,
   BM_mesh_free(bm);
 }
 
+std::optional<float4x4> BKE_mesh_mirror_modifier_space(const MirrorModifierData &mmd)
+{
+  if (mmd.use_global) {
+    return float4x4::identity();
+  }
+  if (mmd.mirror_ob) {
+    return mmd.mirror_ob->object_to_world();
+  }
+  return std::nullopt;
+}
+
 Mesh *BKE_mesh_mirror_apply_mirror_on_axis_for_modifier(MirrorModifierData *mmd,
                                                         Object *ob,
                                                         const Mesh *mesh,
@@ -140,14 +151,14 @@ Mesh *BKE_mesh_mirror_apply_mirror_on_axis_for_modifier(MirrorModifierData *mmd,
   unit_m4(mtx);
   mtx[axis][axis] = -1.0f;
 
-  Object *mirror_ob = mmd->mirror_ob;
-  if (mirror_ob != nullptr) {
+  const std::optional<float4x4> mirror_space = BKE_mesh_mirror_modifier_space(*mmd);
+  if (mirror_space) {
     float tmp[4][4];
     float itmp[4][4];
 
     /* tmp is a transform from coords relative to the object's own origin,
      * to coords relative to the mirror object origin */
-    invert_m4_m4(tmp, mirror_ob->object_to_world().ptr());
+    invert_m4_m4(tmp, mirror_space->ptr());
     mul_m4_m4m4(tmp, tmp, ob->object_to_world().ptr());
 
     /* itmp is the reverse transform back to origin-relative coordinates */

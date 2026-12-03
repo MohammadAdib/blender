@@ -27,6 +27,7 @@
 #include "BLI_listbase.hh"
 #include "BLI_math_bits.hh"
 #include "BLI_math_geom_c.hh"
+#include "BLI_math_matrix.hh"
 #include "BLI_math_matrix_c.hh"
 #include "BLI_math_rotation_c.hh"
 #include "BLI_math_vector_c.hh"
@@ -43,6 +44,7 @@
 #include "BKE_lib_id.hh"
 #include "BKE_material.hh"
 #include "BKE_mesh.hh"
+#include "BKE_mesh_mirror.hh"
 #include "BKE_mesh_types.hh"
 #include "BKE_object.hh"
 #include "BKE_object_types.hh"
@@ -2755,6 +2757,17 @@ static wmOperatorStatus edbm_do_smooth_vertex_exec(bContext *C, wmOperator *op)
       EDBM_verts_mirror_cache_begin(em, bm, 0, false, true, false, use_topology);
     }
 
+    /* Mirror planes in another space than the object's (the world origin or a mirror object), the
+     * smooth operator only clips in object space. */
+    struct SpaceClip {
+      float4x4 to_space;
+      float4x4 from_space;
+      int axis;
+      float tolerance;
+      Vector<BMVert *> verts;
+    };
+    Vector<SpaceClip> space_clips;
+
     /* if there is a mirror modifier with clipping, flag the verts that
      * are within tolerance of the plane(s) of reflection
      */
@@ -2763,6 +2776,15 @@ static wmOperatorStatus edbm_do_smooth_vertex_exec(bContext *C, wmOperator *op)
         MirrorModifierData *mmd = reinterpret_cast<MirrorModifierData *>(&md);
 
         if (mmd->flag & MOD_MIR_CLIPPING) {
+          if (const std::optional<float4x4> space = BKE_mesh_mirror_modifier_space(*mmd)) {
+            const float4x4 to_space = math::invert(*space) * obedit->object_to_world();
+            for (int axis = 0; axis < 3; axis++) {
+              if (mmd->flag & (MOD_MIR_AXIS_X << axis)) {
+                space_clips.append({to_space, math::invert(to_space), axis, mmd->tolerance, {}});
+              }
+            }
+            continue;
+          }
           if (mmd->flag & MOD_MIR_AXIS_X) {
             mirrx = true;
           }
@@ -2779,6 +2801,19 @@ static wmOperatorStatus edbm_do_smooth_vertex_exec(bContext *C, wmOperator *op)
     }
 
     for (int i = 0; i < repeat; i++) {
+      for (SpaceClip &clip : space_clips) {
+        clip.verts.clear();
+        BMIter iter;
+        BMVert *v;
+        BM_ITER_MESH (v, &iter, bm, BM_VERTS_OF_MESH) {
+          if (BM_elem_flag_test(v, BM_ELEM_SELECT) &&
+              std::abs(math::transform_point(clip.to_space, float3(v->co))[clip.axis]) <=
+                  clip.tolerance)
+          {
+            clip.verts.append(v);
+          }
+        }
+      }
       if (!EDBM_op_callf(
               bm,
               op,
@@ -2795,6 +2830,13 @@ static wmOperatorStatus edbm_do_smooth_vertex_exec(bContext *C, wmOperator *op)
               zaxis))
       {
         continue;
+      }
+      for (const SpaceClip &clip : space_clips) {
+        for (BMVert *v : clip.verts) {
+          float3 co = math::transform_point(clip.to_space, float3(v->co));
+          co[clip.axis] = 0.0f;
+          copy_v3_v3(v->co, math::transform_point(clip.from_space, co));
+        }
       }
     }
 

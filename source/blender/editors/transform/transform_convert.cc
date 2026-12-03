@@ -27,6 +27,7 @@
 #include "BKE_global.hh"
 #include "BKE_layer.hh"
 #include "BKE_lib_id.hh"
+#include "BKE_mesh_mirror.hh"
 #include "BKE_modifier.hh"
 #include "BKE_nla.hh"
 #include "BKE_object_types.hh"
@@ -1146,10 +1147,11 @@ void transform_convert_clip_mirror_modifier_apply(TransDataContainer *tc)
 
       float mtx[4][4], imtx[4][4];
 
-      if (mmd->mirror_ob) {
+      const std::optional<float4x4> mirror_space = BKE_mesh_mirror_modifier_space(*mmd);
+      if (mirror_space) {
         float obinv[4][4];
 
-        invert_m4_m4(obinv, mmd->mirror_ob->object_to_world().ptr());
+        invert_m4_m4(obinv, mirror_space->ptr());
         mul_m4_m4m4(mtx, obinv, ob->object_to_world().ptr());
         invert_m4_m4(imtx, mtx);
       }
@@ -1169,7 +1171,7 @@ void transform_convert_clip_mirror_modifier_apply(TransDataContainer *tc)
         copy_v3_v3(loc, td->loc);
         copy_v3_v3(iloc, td->iloc);
 
-        if (mmd->mirror_ob) {
+        if (mirror_space) {
           mul_m4_v3(mtx, loc);
           mul_m4_v3(mtx, iloc);
         }
@@ -1196,7 +1198,7 @@ void transform_convert_clip_mirror_modifier_apply(TransDataContainer *tc)
         }
 
         if (is_clipping) {
-          if (mmd->mirror_ob) {
+          if (mirror_space) {
             mul_m4_v3(imtx, loc);
           }
           copy_v3_v3(td->loc, loc);

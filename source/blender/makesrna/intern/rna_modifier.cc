@@ -3348,6 +3348,14 @@ static void rna_def_modifier_mirror(BlenderRNA *brna)
   RNA_def_property_flag(prop, PROP_EDITABLE | PROP_ID_SELF_CHECK);
   RNA_def_property_update(prop, 0, "rna_Modifier_dependency_update");
 
+  prop = RNA_def_property(srna, "use_mirror_global", PROP_BOOLEAN, PROP_NONE);
+  RNA_def_property_boolean_sdna(prop, nullptr, "use_global", 1);
+  RNA_def_property_ui_text(prop,
+                           "Global",
+                           "Mirror across the world origin, regardless of where the object's "
+                           "origin is (the mirror object is ignored)");
+  RNA_def_property_update(prop, 0, "rna_Modifier_dependency_update");
+
   RNA_define_lib_overridable(false);
 }
 

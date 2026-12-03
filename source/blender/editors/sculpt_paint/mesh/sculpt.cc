@@ -55,6 +55,7 @@
 #include "BKE_layer.hh"
 #include "BKE_lib_id.hh"
 #include "BKE_mesh.hh"
+#include "BKE_mesh_mirror.hh"
 #include "BKE_modifier.hh"
 #include "BKE_multires.hh"
 #include "BKE_node_runtime.hh"
@@ -3903,8 +3904,8 @@ static void sculpt_init_mirror_clipping(const Object &ob, const SculptSession &s
           mmd->tolerance, ss.cache->mirror_modifier_clip.tolerance[i]);
 
       /* Store matrix for mirror object clipping. */
-      if (mmd->mirror_ob) {
-        const float4x4 mirror_ob_inv = math::invert(mmd->mirror_ob->object_to_world());
+      if (const std::optional<float4x4> mirror_space = BKE_mesh_mirror_modifier_space(*mmd)) {
+        const float4x4 mirror_ob_inv = math::invert(*mirror_space);
         mul_m4_m4m4(ss.cache->mirror_modifier_clip.mat.ptr(),
                     mirror_ob_inv.ptr(),
                     ob.object_to_world().ptr());

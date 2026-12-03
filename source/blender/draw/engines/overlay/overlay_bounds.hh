@@ -9,15 +9,86 @@
 #pragma once
 
 #include "BKE_mball.hh"
+#include "BKE_mesh_mirror.hh"
+#include "BKE_object.hh"
 
 #include "BLI_bounds_types.hh"
 #include "BLI_utildefines.hh"
+#include "BLI_vector.hh"
 
+#include "DNA_modifier_types.h"
 #include "DNA_rigidbody_types.h"
 
 #include "overlay_base.hh"
 
 namespace blender::draw::overlay {
+
+/** Whether the mirror modifier is part of the object's evaluated geometry in the viewport. */
+inline bool mirror_modifier_is_evaluated(const Object &ob, const ModifierData &md)
+{
+  if (md.type != eModifierType_Mirror || !(md.mode & eModifierMode_Realtime)) {
+    return false;
+  }
+  return !(ob.mode & OB_MODE_EDIT) || (md.mode & eModifierMode_Editmode);
+}
+
+/**
+ * Local transforms of the copies created by the mirror modifiers of a mesh object (the first one
+ * is the identity for the original geometry). Empty when there are no enabled mirror modifiers.
+ */
+inline Vector<float4x4> mirror_modifier_copy_transforms(const Object &ob)
+{
+  Vector<float4x4> copies;
+  if (ob.type != OB_MESH) {
+    return copies;
+  }
+  for (const ModifierData &md : ob.modifiers) {
+    if (!mirror_modifier_is_evaluated(ob, md)) {
+      continue;
+    }
+    const MirrorModifierData &mmd = reinterpret_cast<const MirrorModifierData &>(md);
+    /* Object space to the space the mirror is done in. */
+    float4x4 to_mirror_space = float4x4::identity();
+    if (const std::optional<float4x4> mirror_space = BKE_mesh_mirror_modifier_space(mmd)) {
+      to_mirror_space = math::invert(*mirror_space) * ob.object_to_world();
+    }
+    const float4x4 from_mirror_space = math::invert(to_mirror_space);
+    for (int axis = 0; axis < 3; axis++) {
+      if (!(mmd.flag & (MOD_MIR_AXIS_X << axis))) {
+        continue;
+      }
+      if (copies.is_empty()) {
+        copies.append(float4x4::identity());
+      }
+      float3 flip(1.0f);
+      flip[axis] = -1.0f;
+      const float4x4 mirror = from_mirror_space * math::from_scale<float4x4>(flip) *
+                              to_mirror_space;
+      /* Like the modifier, each axis mirrors everything created so far. */
+      const int64_t copies_num = copies.size();
+      for (int64_t i = 0; i < copies_num; i++) {
+        copies.append(mirror * copies[i]);
+      }
+    }
+  }
+  return copies;
+}
+
+/**
+ * Bounds of the geometry the first mirror modifier received in the last evaluation (including the
+ * modifiers before it), the geometry that is mirrored.
+ */
+inline std::optional<blender::Bounds<float3>> mirror_modifier_input_bounds(const Object &ob)
+{
+  for (const ModifierData &md : ob.modifiers) {
+    if (mirror_modifier_is_evaluated(ob, md)) {
+      const MirrorModifierRuntime *runtime = static_cast<const MirrorModifierRuntime *>(
+          md.runtime);
+      return runtime ? runtime->input_bounds : std::nullopt;
+    }
+  }
+  return std::nullopt;
+}
 
 /**
  * Draw object bounds and texture space.
@@ -80,8 +151,9 @@ class Bounds : Overlay {
                                             ((ob->dtx & OB_DRAWBOUNDOX) && show_extras));
     const float4 color = res.object_wire_color(ob_ref, state);
 
+    /* Changed to draw the bounds of each mirrored copy. */
+    float4x4 object_mat = ob->object_to_world();
     auto add_bounds_ex = [&](const float3 center, const float3 size, const char bound_type) {
-      const float4x4 object_mat{ob->object_to_world().ptr()};
       const select::ID select_id = res.select_id(ob_ref);
       switch (bound_type) {
         case OB_BOUND_BOX: {
@@ -148,7 +220,23 @@ class Bounds : Overlay {
 
     /* Bounds */
     if (draw_bounds) {
-      add_bounds(false, ob->boundtype);
+      /* With mirror modifiers, draw the bounds of each mirrored copy of the geometry instead of
+       * one box around all of them. */
+      const Vector<float4x4> mirror_copies = mirror_modifier_copy_transforms(*ob);
+      const std::optional<blender::Bounds<float3>> base_bounds =
+          mirror_copies.is_empty() ? std::nullopt : mirror_modifier_input_bounds(*ob);
+      if (base_bounds) {
+        const float3 size = (base_bounds->max - base_bounds->min) * 0.5f;
+        const float3 center = math::midpoint(base_bounds->min, base_bounds->max);
+        for (const float4x4 &copy : mirror_copies) {
+          object_mat = ob->object_to_world() * copy;
+          add_bounds_ex(center, size, ob->boundtype);
+        }
+        object_mat = ob->object_to_world();
+      }
+      else {
+        add_bounds(false, ob->boundtype);
+      }
     }
 
     /* Rigid Body Shape */

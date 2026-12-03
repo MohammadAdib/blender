@@ -481,7 +481,11 @@ struct MirrorModifierData {
    * modifiers, and only use the new correct one for new modifiers. */
   uint8_t use_correct_order_on_merge = true;
 
-  char _pad[3] = {};
+  /** Mirror across the world origin, instead of the object origin or the mirror object. Files
+   * from before this option read it as zero, so they keep mirroring in the object's space. */
+  uint8_t use_global = true;
+
+  char _pad[2] = {};
   float uv_offset[2] = {0.0f, 0.0f};
   float uv_offset_copy[2] = {0.0f, 0.0f};
   struct Object *mirror_ob = nullptr;

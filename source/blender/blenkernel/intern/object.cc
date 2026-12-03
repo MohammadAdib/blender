@@ -5011,6 +5011,9 @@ static bool constructive_modifier_is_deform_modified(Object *ob, ModifierData *m
   }
   if (md->type == eModifierType_Mirror) {
     MirrorModifierData *mmd = reinterpret_cast<MirrorModifierData *>(md);
+    if (mmd->use_global) {
+      return object_moves_in_time(ob);
+    }
     return mmd->mirror_ob != nullptr &&
            (object_moves_in_time(mmd->mirror_ob) || object_moves_in_time(ob));
   }
@@ -5119,7 +5122,7 @@ void BKE_object_get_mirror_axes(const Object *ob, bool r_axis[3])
   for (ModifierData &md : ob->modifiers) {
     if (md.type == eModifierType_Mirror && (md.mode & eModifierMode_Realtime)) {
       const MirrorModifierData *mmd = reinterpret_cast<MirrorModifierData *>(&md);
-      if (mmd->mirror_ob) {
+      if (mmd->mirror_ob || mmd->use_global) {
         /* Mirror objects may have an arbitrary transform, so the mirrored
          * geometry isn't guaranteed to be continuous with the original. */
         continue;

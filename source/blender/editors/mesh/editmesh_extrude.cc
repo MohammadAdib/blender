@@ -18,6 +18,7 @@
 #include "BKE_context.hh"
 #include "BKE_editmesh.hh"
 #include "BKE_layer.hh"
+#include "BKE_mesh_mirror.hh"
 #include "BKE_object_types.hh"
 #include "BKE_report.hh"
 
@@ -59,9 +60,10 @@ static void edbm_extrude_edge_exclude_mirror(Object *obedit,
         BMEdge *edge;
 
         float mtx[4][4];
-        if (mmd->mirror_ob) {
+        const std::optional<float4x4> mirror_space = BKE_mesh_mirror_modifier_space(*mmd);
+        if (mirror_space) {
           float imtx[4][4];
-          invert_m4_m4(imtx, mmd->mirror_ob->object_to_world().ptr());
+          invert_m4_m4(imtx, mirror_space->ptr());
           mul_m4_m4m4(mtx, imtx, obedit->object_to_world().ptr());
         }
 
@@ -74,7 +76,7 @@ static void edbm_extrude_edge_exclude_mirror(Object *obedit,
             copy_v3_v3(co1, edge->v1->co);
             copy_v3_v3(co2, edge->v2->co);
 
-            if (mmd->mirror_ob) {
+            if (mirror_space) {
               mul_v3_m4v3(co1, mtx, co1);
               mul_v3_m4v3(co2, mtx, co2);
             }
