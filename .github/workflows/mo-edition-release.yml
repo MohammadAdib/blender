@@ -71,7 +71,7 @@ jobs:
         shell: bash
         run: |
           git config lfs.url "$BLENDER_LFS_URL"
-          git lfs pull --exclude="tests/**"
+          bash .github/scripts/lfs_pull.sh . --exclude="tests/**"
 
       - name: Fetch precompiled libraries
         working-directory: blender
@@ -82,7 +82,7 @@ jobs:
           git config --local submodule.lib/windows_x64.update checkout
           git submodule update --init lib/windows_x64
           unset GIT_LFS_SKIP_SMUDGE
-          git -C lib/windows_x64 lfs pull
+          bash .github/scripts/lfs_pull.sh lib/windows_x64
 
       - name: Build
         working-directory: blender
@@ -138,14 +138,14 @@ jobs:
         working-directory: blender
         run: |
           git config lfs.url "$BLENDER_LFS_URL"
-          git lfs pull --exclude="tests/**"
+          bash .github/scripts/lfs_pull.sh . --exclude="tests/**"
 
       - name: Fetch precompiled libraries
         working-directory: blender
         run: |
           git config --local submodule.lib/macos_arm64.update checkout
           GIT_LFS_SKIP_SMUDGE=1 git submodule update --init lib/macos_arm64
-          git -C lib/macos_arm64 lfs pull
+          bash .github/scripts/lfs_pull.sh lib/macos_arm64
 
       - name: Install build tools
         run: brew install ninja
@@ -203,14 +203,14 @@ jobs:
         working-directory: blender
         run: |
           git config lfs.url "$BLENDER_LFS_URL"
-          git lfs pull --exclude="tests/**"
+          bash .github/scripts/lfs_pull.sh . --exclude="tests/**"
 
       - name: Fetch precompiled libraries
         working-directory: blender
         run: |
           git config --local submodule.lib/linux_x64.update checkout
           GIT_LFS_SKIP_SMUDGE=1 git submodule update --init lib/linux_x64
-          git -C lib/linux_x64 lfs pull
+          bash .github/scripts/lfs_pull.sh lib/linux_x64
 
       - name: Build
         working-directory: blender
