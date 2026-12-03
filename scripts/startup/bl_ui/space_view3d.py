@@ -2881,6 +2881,7 @@ class VIEW3D_MT_add(Menu):
 
         # layout.operator_menu_enum("object.mesh_add", "type", text="Mesh", icon='OUTLINER_OB_MESH')
         layout.menu("VIEW3D_MT_mesh_add", icon='OUTLINER_OB_MESH')
+        layout.menu("VIEW3D_MT_cut_files", icon='MOD_BOOLEAN')
 
         # layout.operator_menu_enum("object.curve_add", "type", text="Curve", icon='OUTLINER_OB_CURVE')
         layout.menu("VIEW3D_MT_curve_add", icon='OUTLINER_OB_CURVE')
@@ -3008,6 +3009,10 @@ class VIEW3D_MT_object(Menu):
         layout.operator("object.duplicate_move", icon='DUPLICATE')
         layout.operator("object.duplicate_move_linked")
         layout.operator("object.join")
+        operator_context = layout.operator_context
+        layout.operator_context = 'INVOKE_REGION_WIN'
+        layout.operator("object.replace_with_stl", text="Replace with STL...")
+        layout.operator_context = operator_context
 
         layout.separator()
 
@@ -3314,6 +3319,11 @@ class VIEW3D_MT_object_context_menu(Menu):
                     'META', 'FONT', 'GREASEPENCIL'
             }:
                 layout.operator_menu_enum("object.convert", "target")
+            if obj.type == 'MESH':
+                operator_context = layout.operator_context
+                layout.operator_context = 'INVOKE_REGION_WIN'
+                layout.operator("object.replace_with_stl", text="Replace with STL...")
+                layout.operator_context = operator_context
 
             if (obj.type in {
                 'MESH',
