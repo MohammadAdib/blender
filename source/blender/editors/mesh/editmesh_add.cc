@@ -9,6 +9,8 @@
 #include <cstdarg>
 
 #include "BLI_math_matrix_c.hh"
+#include "BLI_math_vector_types.hh"
+#include "BLI_span.hh"
 #include "BLI_sys_types.hh"
 
 #include "BLT_translation.hh"
@@ -191,17 +193,15 @@ static void make_prim_finish(bContext *C,
  * otherwise it's created in the edit-mesh and selected. Returns false on failure, in which case
  * the calling operator should return #OPERATOR_CANCELLED.
  */
-static bool make_prim_from_bmo_args(bContext *C,
-                                    wmOperator *op,
-                                    Object *obedit,
-                                    const MakePrimitiveData *creation_data,
-                                    const bool calc_uvs,
-                                    const char *fmt,
-                                    ...)
+static bool make_prim_from_bmo_vargs(bContext *C,
+                                     wmOperator *op,
+                                     Object *obedit,
+                                     const MakePrimitiveData *creation_data,
+                                     const bool calc_uvs,
+                                     const bool select_extend,
+                                     const char *fmt,
+                                     va_list list)
 {
-  va_list list;
-  va_start(list, fmt);
-
   bool ok;
   if (creation_data->original_mode == CTX_MODE_SCULPT) {
     BMesh *bm = make_prim_init_sculpt();
@@ -218,9 +218,41 @@ static bool make_prim_from_bmo_args(bContext *C,
     if (calc_uvs) {
       ED_mesh_uv_ensure(id_cast<Mesh *>(obedit->data), nullptr);
     }
-    ok = EDBM_op_vcall_and_selectf(bm, op, "verts.out", false, fmt, list);
+    ok = EDBM_op_vcall_and_selectf(bm, op, "verts.out", select_extend, fmt, list);
   }
+  return ok;
+}
 
+static bool make_prim_from_bmo_args(bContext *C,
+                                    wmOperator *op,
+                                    Object *obedit,
+                                    const MakePrimitiveData *creation_data,
+                                    const bool calc_uvs,
+                                    const char *fmt,
+                                    ...)
+{
+  va_list list;
+  va_start(list, fmt);
+  const bool ok = make_prim_from_bmo_vargs(
+      C, op, obedit, creation_data, calc_uvs, false, fmt, list);
+  va_end(list);
+  return ok;
+}
+
+/** Like #make_prim_from_bmo_args, optionally keeping the selection of earlier primitives. */
+static bool make_prim_from_bmo_args_ex(bContext *C,
+                                       wmOperator *op,
+                                       Object *obedit,
+                                       const MakePrimitiveData *creation_data,
+                                       const bool calc_uvs,
+                                       const bool select_extend,
+                                       const char *fmt,
+                                       ...)
+{
+  va_list list;
+  va_start(list, fmt);
+  const bool ok = make_prim_from_bmo_vargs(
+      C, op, obedit, creation_data, calc_uvs, select_extend, fmt, list);
   va_end(list);
   return ok;
 }
@@ -433,8 +465,17 @@ static wmOperatorStatus add_primitive_cylinder_exec(bContext *C, wmOperator *op)
   const bool cap_end = (end_fill_type != 0);
   const bool cap_tri = (end_fill_type == 2);
   const bool calc_uvs = RNA_boolean_get(op->ptr, "calc_uvs");
+  const bool use_bolt_pattern = RNA_boolean_get(op->ptr, "use_bolt_pattern");
 
   WM_operator_view3d_unit_defaults(C, op);
+  if (!RNA_struct_property_is_set(op->ptr, "bolt_spacing")) {
+    /* 50 mm in real world units. */
+    const Scene *scene = CTX_data_scene(C);
+    const float unit_scale = (scene->unit.system == USER_UNIT_NONE || scene->unit.scale_length <= 0.0f) ?
+                                 1.0f :
+                                 scene->unit.scale_length;
+    RNA_float_set(op->ptr, "bolt_spacing", 0.05f / unit_scale);
+  }
   ed::object::add_generic_get_opts(
       C, op, 'Z', loc, rot, scale, &enter_editmode, &local_view_bits, nullptr);
   obedit = make_prim_init(C,
@@ -446,23 +487,41 @@ static wmOperatorStatus add_primitive_cylinder_exec(bContext *C, wmOperator *op)
                           local_view_bits,
                           &creation_data);
 
-  if (!make_prim_from_bmo_args(C,
-                               op,
-                               obedit,
-                               &creation_data,
-                               calc_uvs,
-                               "create_cone segments=%i radius1=%f radius2=%f cap_ends=%b "
-                               "cap_tris=%b depth=%f matrix=%m4 calc_uvs=%b",
-                               RNA_int_get(op->ptr, "vertices"),
-                               RNA_float_get(op->ptr, "radius"),
-                               RNA_float_get(op->ptr, "radius"),
-                               cap_end,
-                               cap_tri,
-                               RNA_float_get(op->ptr, "depth"),
-                               creation_data.mat,
-                               calc_uvs))
-  {
-    return OPERATOR_CANCELLED;
+  /* Bolt pattern: four cylinders on the corners of a square, in the plane of the cylinder caps. */
+  const float half_spacing = 0.5f * RNA_float_get(op->ptr, "bolt_spacing");
+  const float2 bolt_offsets[4] = {{-half_spacing, -half_spacing},
+                                  {half_spacing, -half_spacing},
+                                  {half_spacing, half_spacing},
+                                  {-half_spacing, half_spacing}};
+  const Span<float2> offsets = use_bolt_pattern ? Span<float2>(bolt_offsets, 4) :
+                                                  Span<float2>(bolt_offsets, 0);
+  const int count = use_bolt_pattern ? int(offsets.size()) : 1;
+
+  for (const int i : IndexRange(count)) {
+    float mat[4][4];
+    copy_m4_m4(mat, creation_data.mat);
+    if (use_bolt_pattern) {
+      translate_m4(mat, offsets[i].x, offsets[i].y, 0.0f);
+    }
+    if (!make_prim_from_bmo_args_ex(C,
+                                    op,
+                                    obedit,
+                                    &creation_data,
+                                    calc_uvs,
+                                    i > 0,
+                                    "create_cone segments=%i radius1=%f radius2=%f cap_ends=%b "
+                                    "cap_tris=%b depth=%f matrix=%m4 calc_uvs=%b",
+                                    RNA_int_get(op->ptr, "vertices"),
+                                    RNA_float_get(op->ptr, "radius"),
+                                    RNA_float_get(op->ptr, "radius"),
+                                    cap_end,
+                                    cap_tri,
+                                    RNA_float_get(op->ptr, "depth"),
+                                    mat,
+                                    calc_uvs))
+    {
+      return OPERATOR_CANCELLED;
+    }
   }
 
   make_prim_finish(C, obedit, &creation_data, enter_editmode);
@@ -490,6 +549,21 @@ void MESH_OT_primitive_cylinder_add(wmOperatorType *ot)
   RNA_def_float_distance(
       ot->srna, "depth", 2.0f, 0.0, OBJECT_ADD_SIZE_MAXF, "Depth", "", 0.001, 100.00);
   RNA_def_enum(ot->srna, "end_fill_type", fill_type_items, 1, "Cap Fill Type", "");
+  RNA_def_boolean(ot->srna,
+                  "use_bolt_pattern",
+                  false,
+                  "Bolt Pattern",
+                  "Add four cylinders on the corners of a square");
+  RNA_def_float_distance(ot->srna,
+                         "bolt_spacing",
+                         0.05f,
+                         0.0f,
+                         OBJECT_ADD_SIZE_MAXF,
+                         "Bolt Spacing",
+                         "Distance between neighboring cylinders of the bolt pattern (the side "
+                         "of the square)",
+                         0.001f,
+                         100.0f);
 
   ed::object::add_mesh_props(ot);
   ed::object::add_generic_props(ot, true);
