@@ -12,12 +12,15 @@
 
 #include "BLI_listbase.hh"
 #include "BLI_path_utils.hh"
+#include "BLI_set.hh"
 
 #include "BKE_appdir.hh"
 #include "BKE_blender_copybuffer.hh"
 #include "BKE_blendfile.hh"
 #include "BKE_context.hh"
 #include "BKE_lib_id.hh"
+#include "BKE_lib_query.hh"
+#include "BKE_object.hh"
 #include "BKE_report.hh"
 
 #include "BLO_readfile.hh"
@@ -66,6 +69,45 @@ static wmOperatorStatus view3d_copybuffer_exec(bContext *C, wmOperator *op)
   Object *obact = CTX_data_active_object(C);
   Object *obact_copy = nullptr;
 
+  /* Only the selected objects are copied: references to other objects (boolean operands, mirror
+   * objects, parents, constraint targets...) and to collections of objects are cleared, instead of
+   * bringing those objects along. Collection instances keep their collection and its contents. */
+  blender::Set<uint> selected_uids;
+  CTX_DATA_BEGIN (C, Object *, ob, selected_objects) {
+    selected_uids.add(ob->id.session_uid);
+  }
+  CTX_DATA_END;
+  auto only_selected_objects = [&](LibraryIDLinkCallbackData *cb_data,
+                                   PartialWriteContext::IDAddOptions options) {
+    using Op = PartialWriteContext::IDAddOperations;
+    const Op inherited = options.operations & Op::MASK_INHERITED;
+    const ID *owner = cb_data->owner_id;
+    if (owner && !(cb_data->cb_flag & IDWALK_CB_LOOPBACK) &&
+        (GS(owner->name) == ID_GR ||
+         (GS(owner->name) == ID_OB && !selected_uids.contains(owner->session_uid))))
+    {
+      /* Contents of a kept instance collection: the only collections and unselected objects
+       * that are copied. */
+      return inherited;
+    }
+    const ID *dependency = *cb_data->id_pointer;
+    bool clear = false;
+    if (GS(dependency->name) == ID_OB) {
+      clear = !selected_uids.contains(dependency->session_uid);
+    }
+    else if (GS(dependency->name) == ID_GR) {
+      clear = !(owner && GS(owner->name) == ID_OB &&
+                cb_data->id_pointer ==
+                    reinterpret_cast<ID **>(
+                        &reinterpret_cast<Object *>(cb_data->owner_id)->instance_collection));
+    }
+    if (clear) {
+      return Op((inherited & ~(Op::ADD_DEPENDENCIES | Op::DUPLICATE_DEPENDENCIES)) |
+                Op::CLEAR_DEPENDENCIES);
+    }
+    return inherited;
+  };
+
   /* context, selection, could be generalized */
   CTX_DATA_BEGIN (C, Object *, ob, selected_objects) {
     if (ID_IS_LINKED(&ob->id)) {
@@ -94,7 +136,13 @@ static wmOperatorStatus view3d_copybuffer_exec(bContext *C, wmOperator *op)
             (PartialWriteContext::IDAddOperations::SET_FAKE_USER |
              PartialWriteContext::IDAddOperations::SET_CLIPBOARD_MARK |
              PartialWriteContext::IDAddOperations::ADD_DEPENDENCIES)},
-        nullptr);
+        only_selected_objects);
+
+    Object *ob_copy = reinterpret_cast<Object *>(ob_id_copy);
+    if (ob_copy && ob->parent && ob_copy->parent == nullptr) {
+      /* The parent wasn't copied, keep the object where it is. */
+      BKE_object_apply_mat4(ob_copy, ob->object_to_world().ptr(), true, false);
+    }
 
     if (obact && (obact == ob)) {
       obact_copy = reinterpret_cast<Object *>(ob_id_copy);
