@@ -1,0 +1,290 @@
+# Builds Blender Mo Edition installers on every push to main and publishes them to a single,
+# rolling GitHub release (tag `mo-edition`), replacing the previous installers.
+
+name: Mo Edition Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# A newer push makes a running build obsolete.
+concurrency:
+  group: mo-edition-release
+  cancel-in-progress: true
+
+env:
+  # Blender's GitHub mirror (and so this fork) doesn't host the Git LFS files, they are fetched
+  # from Blender's own server.
+  BLENDER_LFS_URL: https://projects.blender.org/blender/blender.git/info/lfs
+  RELEASE_TAG: mo-edition
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      short_sha: ${{ steps.version.outputs.short_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: source/blender/blenkernel/BKE_blender_version.h
+          sparse-checkout-cone-mode: false
+      - name: Read upstream Blender version
+        id: version
+        run: |
+          header=source/blender/blenkernel/BKE_blender_version.h
+          major_minor=$(awk '/^#define BLENDER_VERSION [0-9]+/ {print $3}' "$header")
+          patch=$(awk '/^#define BLENDER_VERSION_PATCH [0-9]+/ {print $3}' "$header")
+          cycle=$(awk '/^#define BLENDER_VERSION_CYCLE / {print $3}' "$header")
+          version="$((major_minor / 100)).$((major_minor % 100)).${patch}"
+          if [ "$cycle" != "release" ]; then
+            version="${version}-${cycle}"
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${GITHUB_SHA::10}" >> "$GITHUB_OUTPUT"
+          echo "Blender ${version} Mo Edition (${GITHUB_SHA::10})"
+
+  windows:
+    name: Windows x64
+    needs: version
+    runs-on: windows-2022
+    timeout-minutes: 350
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Disk space
+        shell: pwsh
+        run: Get-PSDrive -PSProvider FileSystem | Format-Table Name, Used, Free
+
+      - name: Allow long paths
+        run: git config --global core.longpaths true
+
+      - uses: actions/checkout@v4
+        with:
+          path: blender
+          lfs: false
+
+      - name: Fetch Git LFS files from projects.blender.org
+        working-directory: blender
+        shell: bash
+        run: |
+          git config lfs.url "$BLENDER_LFS_URL"
+          git lfs pull --exclude="tests/**"
+
+      - name: Fetch precompiled libraries
+        working-directory: blender
+        shell: bash
+        env:
+          GIT_LFS_SKIP_SMUDGE: "1"
+        run: |
+          git config --local submodule.lib/windows_x64.update checkout
+          git submodule update --init lib/windows_x64
+          unset GIT_LFS_SKIP_SMUDGE
+          git -C lib/windows_x64 lfs pull
+
+      - name: Build
+        working-directory: blender
+        shell: cmd
+        run: call make.bat ninja
+
+      - name: Install WiX Toolset 3
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "$env:WIX\bin\candle.exe")) {
+            $zip = "$env:RUNNER_TEMP\wix.zip"
+            Invoke-WebRequest https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip -OutFile $zip
+            Expand-Archive $zip -DestinationPath C:\wix\bin
+            "WIX=C:\wix\" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          }
+
+      - name: Package installer and portable zip
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set VSDIR=%%i
+          call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat"
+          cd build_windows_x64_vc17_Release
+          cpack -G WIX -C Release || exit /b 1
+          cpack -G ZIP -C Release || exit /b 1
+          mkdir ..\dist
+          for %%f in (*.msi) do copy "%%f" "..\dist\Blender-Mo-Edition-%VERSION%-windows-x64.msi"
+          for %%f in (*.zip) do copy "%%f" "..\dist\Blender-Mo-Edition-%VERSION%-windows-x64-portable.zip"
+          dir ..\dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+          retention-days: 3
+
+  macos:
+    name: macOS Apple Silicon
+    needs: version
+    runs-on: macos-15
+    timeout-minutes: 350
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Disk space
+        run: df -h
+
+      - uses: actions/checkout@v4
+        with:
+          path: blender
+          lfs: false
+
+      - name: Fetch Git LFS files from projects.blender.org
+        working-directory: blender
+        run: |
+          git config lfs.url "$BLENDER_LFS_URL"
+          git lfs pull --exclude="tests/**"
+
+      - name: Fetch precompiled libraries
+        working-directory: blender
+        run: |
+          git config --local submodule.lib/macos_arm64.update checkout
+          GIT_LFS_SKIP_SMUDGE=1 git submodule update --init lib/macos_arm64
+          git -C lib/macos_arm64 lfs pull
+
+      - name: Install build tools
+        run: brew install ninja
+
+      - name: Build
+        working-directory: blender
+        run: make ninja BUILD_DIR="$GITHUB_WORKSPACE/build"
+
+      - name: Package disk image
+        run: |
+          app_dir="$GITHUB_WORKSPACE/dmg"
+          mkdir -p "$app_dir" dist
+          ditto "build/bin/Blender.app" "$app_dir/Blender Mo Edition.app"
+          # Not signed with a developer certificate: an ad-hoc signature is required on Apple Silicon.
+          codesign --force --deep --sign - "$app_dir/Blender Mo Edition.app"
+          ln -s /Applications "$app_dir/Applications"
+          hdiutil create -volname "Blender Mo Edition ${VERSION}" -srcfolder "$app_dir" -ov \
+            -format UDZO "dist/Blender-Mo-Edition-${VERSION}-macos-arm64.dmg"
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/*
+          retention-days: 3
+
+  linux:
+    name: Linux x64
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential git git-lfs cmake ninja-build python3 \
+            libx11-dev libxxf86vm-dev libxcursor-dev libxi-dev libxrandr-dev libxinerama-dev \
+            libegl-dev libwayland-dev wayland-protocols libxkbcommon-dev libdbus-1-dev \
+            libdecor-0-dev linux-libc-dev libvulkan-dev
+
+      - uses: actions/checkout@v4
+        with:
+          path: blender
+          lfs: false
+
+      - name: Fetch Git LFS files from projects.blender.org
+        working-directory: blender
+        run: |
+          git config lfs.url "$BLENDER_LFS_URL"
+          git lfs pull --exclude="tests/**"
+
+      - name: Fetch precompiled libraries
+        working-directory: blender
+        run: |
+          git config --local submodule.lib/linux_x64.update checkout
+          GIT_LFS_SKIP_SMUDGE=1 git submodule update --init lib/linux_x64
+          git -C lib/linux_x64 lfs pull
+
+      - name: Build
+        working-directory: blender
+        run: make ninja BUILD_DIR="$GITHUB_WORKSPACE/build"
+
+      - name: Package archive
+        run: |
+          name="Blender-Mo-Edition-${VERSION}-linux-x64"
+          mkdir -p dist
+          cp -a build/bin "$name"
+          tar -cJf "dist/${name}.tar.xz" "$name"
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/*
+          retention-days: 3
+
+  release:
+    name: Update release
+    needs: [version, windows, macos, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.version.outputs.version }}
+      SHORT_SHA: ${{ needs.version.outputs.short_sha }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Update the rolling release
+        run: |
+          repo="$GITHUB_REPOSITORY"
+          title="Blender ${VERSION} Mo Edition"
+          cat > notes.md <<EOF
+          **Blender ${VERSION} Mo Edition**, built from [\`${SHORT_SHA}\`](https://github.com/${repo}/commit/${GITHUB_SHA}) on $(date -u '+%Y-%m-%d %H:%M UTC').
+
+          This release is replaced automatically on every push to \`main\`.
+
+          | Platform | Download |
+          |---|---|
+          | Windows (installer) | \`Blender-Mo-Edition-${VERSION}-windows-x64.msi\` |
+          | Windows (portable) | \`Blender-Mo-Edition-${VERSION}-windows-x64-portable.zip\` |
+          | macOS (Apple Silicon) | \`Blender-Mo-Edition-${VERSION}-macos-arm64.dmg\` |
+          | Linux | \`Blender-Mo-Edition-${VERSION}-linux-x64.tar.xz\` |
+
+          Installs next to the official Blender. The builds are not code-signed: on Windows choose
+          *More info → Run anyway*; on macOS right-click the app and choose *Open*, or run
+          \`xattr -dr com.apple.quarantine "/Applications/Blender Mo Edition.app"\`.
+          EOF
+
+          # Point the tag at this commit (create it the first time).
+          if gh api "repos/${repo}/git/refs/tags/${RELEASE_TAG}" > /dev/null 2>&1; then
+            gh api -X PATCH "repos/${repo}/git/refs/tags/${RELEASE_TAG}" -f sha="$GITHUB_SHA" -F force=true > /dev/null
+          else
+            gh api -X POST "repos/${repo}/git/refs" -f ref="refs/tags/${RELEASE_TAG}" -f sha="$GITHUB_SHA" > /dev/null
+          fi
+
+          if gh release view "$RELEASE_TAG" -R "$repo" > /dev/null 2>&1; then
+            gh release edit "$RELEASE_TAG" -R "$repo" --title "$title" --notes-file notes.md --latest
+          else
+            gh release create "$RELEASE_TAG" -R "$repo" --title "$title" --notes-file notes.md --latest
+          fi
+
+          # Upload the new installers, then remove the ones that are not part of this build.
+          gh release upload "$RELEASE_TAG" -R "$repo" dist/* --clobber
+          new_assets=$(cd dist && ls)
+          gh release view "$RELEASE_TAG" -R "$repo" --json assets -q '.assets[].name' | while read -r asset; do
+            if ! grep -qxF "$asset" <<< "$new_assets"; then
+              gh release delete-asset "$RELEASE_TAG" "$asset" -R "$repo" -y
+            fi
+          done
