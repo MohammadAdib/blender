@@ -212,6 +212,7 @@ void OBJECT_OT_modifier_move_up(wmOperatorType *ot);
 void OBJECT_OT_modifier_move_down(wmOperatorType *ot);
 void OBJECT_OT_modifier_move_to_index(wmOperatorType *ot);
 void OBJECT_OT_modifier_apply(wmOperatorType *ot);
+void OBJECT_OT_booleans_recalculate(wmOperatorType *ot);
 void OBJECT_OT_modifier_apply_as_shapekey(wmOperatorType *ot);
 void OBJECT_OT_modifier_convert(wmOperatorType *ot);
 void OBJECT_OT_modifier_copy(wmOperatorType *ot);

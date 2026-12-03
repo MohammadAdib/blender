@@ -753,6 +753,40 @@ class VIEW3D_HT_header(Header):
     bl_space_type = 'VIEW_3D'
 
     @staticmethod
+    def draw_boolean_status(layout, context):
+        scene = context.scene
+        if scene is None:
+            return
+
+        row = layout.row(align=True)
+        row.prop(scene, "boolean_update_mode", text="", icon_only=True)
+
+        busy = scene.boolean_busy_count
+        if busy:
+            done = scene.boolean_done_count
+            total = done + busy
+            current = scene.boolean_current
+            if len(current) > 40:
+                current = current[:39] + "…"
+            text = iface_("Booleans {:d}/{:d}").format(done, total)
+            if current:
+                text += "  " + current
+            row.progress(factor=done / total, type='RING', text=text)
+            return
+
+        stale = scene.boolean_stale_count
+        if stale:
+            sub = row.row(align=True)
+            sub.alert = True
+            sub.operator(
+                "object.booleans_recalculate",
+                text=iface_("Recalculate ({:d})").format(stale),
+                icon='FILE_REFRESH',
+            )
+        elif scene.boolean_update_mode == 'MANUAL':
+            row.operator("object.booleans_recalculate", text="", icon='FILE_REFRESH')
+
+    @staticmethod
     def draw_xform_template(layout, context):
         obj = context.active_object
         object_mode = 'OBJECT' if obj is None else obj.mode
@@ -1099,6 +1133,9 @@ class VIEW3D_HT_header(Header):
             VIEW3D_HT_header.draw_xform_template(layout, context)
 
         layout.separator_spacer()
+
+        # Boolean modifier updates.
+        VIEW3D_HT_header.draw_boolean_status(layout, context)
 
         # Viewport Settings
         layout.popover(

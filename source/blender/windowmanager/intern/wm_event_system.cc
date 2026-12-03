@@ -58,6 +58,7 @@
 #include "ED_fileselect.hh"
 #include "ED_geometry.hh"
 #include "ED_info.hh"
+#include "ED_object.hh"
 #include "ED_markers.hh"
 #include "ED_render.hh"
 #include "ED_screen.hh"
@@ -1368,6 +1369,17 @@ static void wm_operator_finished(bContext *C,
 /**
  * \param repeat: When true, it doesn't register again, nor does it free.
  */
+/**
+ * Booleans may be computed in the background, make sure operators that read evaluated meshes
+ * (exporters, applying modifiers, ...) see up-to-date results.
+ */
+static void wm_operator_booleans_ensure(bContext *C, wmOperator *op)
+{
+  if (ed::object::booleans_operator_needs_up_to_date(op)) {
+    ed::object::booleans_ensure_up_to_date(C);
+  }
+}
+
 static wmOperatorStatus wm_operator_exec(bContext *C,
                                          wmOperator *op,
                                          const bool repeat,
@@ -1394,6 +1406,7 @@ static wmOperatorStatus wm_operator_exec(bContext *C,
       wm->op_undo_depth++;
     }
 
+    wm_operator_booleans_ensure(C, op);
     retval = op->type->exec(C, op);
     OPERATOR_RETVAL_CHECK(retval);
 
@@ -1437,6 +1450,7 @@ static wmOperatorStatus wm_operator_exec_notest(bContext *C, wmOperator *op)
     return retval;
   }
 
+  wm_operator_booleans_ensure(C, op);
   retval = op->type->exec(C, op);
   OPERATOR_RETVAL_CHECK(retval);
 
@@ -1709,6 +1723,7 @@ static wmOperatorStatus wm_operator_invoke(bContext *C,
         wm->op_undo_depth++;
       }
 
+      wm_operator_booleans_ensure(C, op);
       retval = op->type->exec(C, op);
       OPERATOR_RETVAL_CHECK(retval);
 
@@ -3014,6 +3029,7 @@ static eHandlerActionFlag wm_handler_fileselect_do(bContext *C,
           wm->op_undo_depth++;
         }
 
+        wm_operator_booleans_ensure(C, handler->op);
         const wmOperatorStatus retval = handler->op->type->exec(C, handler->op);
         OPERATOR_RETVAL_CHECK(retval);
 

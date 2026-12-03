@@ -180,6 +180,18 @@ void object_xform_array_m4(Object **objects, uint objects_len, const float matri
 /* `object_ops.cc` */
 
 void operatortypes_object();
+
+/* `object_boolean_async.cc` */
+
+/** Start the timer that runs background boolean jobs. Called once on startup. */
+void booleans_async_init();
+/**
+ * Make sure all Boolean modifiers show up-to-date results, computing out-of-date and pending
+ * booleans synchronously. Used before operators that read evaluated meshes (exporters, apply).
+ */
+void booleans_ensure_up_to_date(bContext *C);
+/** The operator reads evaluated booleans and needs #booleans_ensure_up_to_date first. */
+bool booleans_operator_needs_up_to_date(wmOperator *op);
 void operatormacros_object();
 void keymap_object(wmKeyConfig *keyconf);
 

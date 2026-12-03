@@ -792,6 +792,8 @@ static const EnumPropertyItem eevee_resolution_scale_items[] = {
 #  include "DEG_depsgraph_build.hh"
 #  include "DEG_depsgraph_query.hh"
 
+#  include "MOD_boolean.hh"
+
 #  include "SEQ_iterator.hh"
 #  include "SEQ_relations.hh"
 #  include "SEQ_sequencer.hh"
@@ -1965,6 +1967,49 @@ void rna_Scene_render_update(Main * /*bmain*/, Scene * /*scene*/, PointerRNA *pt
   Scene *scene = id_cast<Scene *>(ptr->owner_id);
 
   DEG_id_tag_update(&scene->id, ID_RECALC_SYNC_TO_EVAL);
+}
+
+static void rna_Scene_boolean_update_mode_update(Main *bmain,
+                                                 Scene * /*scene*/,
+                                                 PointerRNA * /*ptr*/)
+{
+  /* Re-evaluate booleans so out-of-date results are recomputed according to the new mode. */
+  MOD_boolean_tag_all(*bmain);
+}
+
+static int rna_Scene_boolean_stale_count_get(PointerRNA *ptr)
+{
+  return MOD_boolean_stale_count(*id_cast<Scene *>(ptr->owner_id));
+}
+
+static int rna_Scene_boolean_busy_count_get(PointerRNA * /*ptr*/)
+{
+  return MOD_boolean_async_status().busy;
+}
+
+static int rna_Scene_boolean_done_count_get(PointerRNA * /*ptr*/)
+{
+  return MOD_boolean_async_status().done;
+}
+
+/* The label changes from the job thread, so `length` and `get` must use the same snapshot. */
+static std::string &rna_Scene_boolean_current_snapshot()
+{
+  static std::string snapshot;
+  return snapshot;
+}
+
+static int rna_Scene_boolean_current_length(PointerRNA * /*ptr*/)
+{
+  std::string &snapshot = rna_Scene_boolean_current_snapshot();
+  snapshot = MOD_boolean_async_status().current;
+  return int(snapshot.size());
+}
+
+static void rna_Scene_boolean_current_get(PointerRNA * /*ptr*/, char *value)
+{
+  const std::string &snapshot = rna_Scene_boolean_current_snapshot();
+  memcpy(value, snapshot.c_str(), snapshot.size() + 1);
 }
 
 static void rna_Scene_world_update(Main *bmain, Scene *scene, PointerRNA *ptr)
@@ -9511,6 +9556,63 @@ void RNA_def_scene(BlenderRNA *brna)
       prop, "Frame Dropping", "Play back dropping frames if frame display is too slow");
   RNA_def_property_update(prop, NC_SCENE, nullptr);
 #  endif
+
+  /* Boolean modifier updates. */
+  static const EnumPropertyItem boolean_update_mode_items[] = {
+      {SCE_BOOLEAN_UPDATE_BACKGROUND,
+       "BACKGROUND",
+       ICON_TIME,
+       "Background",
+       "Compute booleans in a background job while you keep working; the last result stays "
+       "visible until the new one is ready"},
+      {SCE_BOOLEAN_UPDATE_MANUAL,
+       "MANUAL",
+       ICON_PAUSE,
+       "Manual",
+       "Keep the last boolean results while editing, until Recalculate Booleans is used"},
+      {SCE_BOOLEAN_UPDATE_LIVE,
+       "LIVE",
+       ICON_PLAY,
+       "Live",
+       "Compute booleans immediately while editing (blocks the interface while computing)"},
+      {0, nullptr, 0, nullptr, nullptr},
+  };
+
+  prop = RNA_def_property(srna, "boolean_update_mode", PROP_ENUM, PROP_NONE);
+  RNA_def_property_enum_sdna(prop, nullptr, "boolean_update_mode");
+  RNA_def_property_enum_items(prop, boolean_update_mode_items);
+  RNA_def_property_clear_flag(prop, PROP_ANIMATABLE);
+  RNA_def_property_ui_text(prop,
+                           "Boolean Updates",
+                           "When Boolean modifiers are recomputed after their inputs change");
+  RNA_def_property_update(prop, NC_SCENE, "rna_Scene_boolean_update_mode_update");
+
+  prop = RNA_def_property(srna, "boolean_stale_count", PROP_INT, PROP_NONE);
+  RNA_def_property_clear_flag(prop, PROP_EDITABLE);
+  RNA_def_property_int_funcs(prop, "rna_Scene_boolean_stale_count_get", nullptr, nullptr);
+  RNA_def_property_ui_text(prop,
+                           "Out-of-Date Booleans",
+                           "Number of Boolean modifiers showing an out-of-date result");
+
+  prop = RNA_def_property(srna, "boolean_busy_count", PROP_INT, PROP_NONE);
+  RNA_def_property_clear_flag(prop, PROP_EDITABLE);
+  RNA_def_property_int_funcs(prop, "rna_Scene_boolean_busy_count_get", nullptr, nullptr);
+  RNA_def_property_ui_text(
+      prop, "Updating Booleans", "Number of Boolean modifiers that are being recomputed");
+
+  prop = RNA_def_property(srna, "boolean_done_count", PROP_INT, PROP_NONE);
+  RNA_def_property_clear_flag(prop, PROP_EDITABLE);
+  RNA_def_property_int_funcs(prop, "rna_Scene_boolean_done_count_get", nullptr, nullptr);
+  RNA_def_property_ui_text(prop,
+                           "Finished Booleans",
+                           "Number of Boolean modifiers recomputed in the current update");
+
+  prop = RNA_def_property(srna, "boolean_current", PROP_STRING, PROP_NONE);
+  RNA_def_property_clear_flag(prop, PROP_EDITABLE);
+  RNA_def_property_string_funcs(
+      prop, "rna_Scene_boolean_current_get", "rna_Scene_boolean_current_length", nullptr);
+  RNA_def_property_ui_text(
+      prop, "Current Boolean", "The Boolean modifier that is currently being computed");
 
   prop = RNA_def_property(srna, "use_custom_simulation_range", PROP_BOOLEAN, PROP_NONE);
   RNA_def_property_boolean_sdna(prop, nullptr, "flag", SCE_CUSTOM_SIMULATION_RANGE);

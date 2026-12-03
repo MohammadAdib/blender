@@ -4606,6 +4606,7 @@ def km_object_mode(params):
          {"properties": [("direction", 'CHILD'), ("extend", False)]}),
         ("object.select_hierarchy", {"type": 'RIGHT_BRACKET', "value": 'PRESS', "shift": True, "repeat": True},
          {"properties": [("direction", 'CHILD'), ("extend", True)]}),
+        ("object.booleans_recalculate", {"type": 'B', "value": 'PRESS', "shift": True, "ctrl": True}, None),
         ("object.parent_set", {"type": 'P', "value": 'PRESS', "ctrl": True}, None),
         ("object.parent_clear", {"type": 'P', "value": 'PRESS', "alt": True}, None),
         # Transform Actions.

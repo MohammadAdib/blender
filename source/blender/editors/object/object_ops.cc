@@ -128,6 +128,7 @@ void operatortypes_object()
   WM_operatortype_append(OBJECT_OT_modifier_convert);
   WM_operatortype_append(OBJECT_OT_modifier_copy);
   WM_operatortype_append(OBJECT_OT_modifier_copy_to_selected);
+  WM_operatortype_append(OBJECT_OT_booleans_recalculate);
   WM_operatortype_append(OBJECT_OT_modifiers_copy_to_selected);
   WM_operatortype_append(OBJECT_OT_modifier_set_active);
   WM_operatortype_append(OBJECT_OT_multires_subdivide);
@@ -296,6 +297,8 @@ void operatortypes_object()
   object_modifier_add_asset_register();
   collection_importer_register();
   collection_exporter_register();
+
+  booleans_async_init();
 }
 
 void operatormacros_object()

@@ -879,6 +879,7 @@ static const EnumPropertyItem grease_pencil_build_time_mode_items[] = {
 #  include "DEG_depsgraph_build.hh"
 #  include "DEG_depsgraph_query.hh"
 
+#  include "MOD_boolean.hh"
 #  include "MOD_nodes.hh"
 
 #  include "NOD_nodes_srna.hh"
@@ -1369,6 +1370,18 @@ static void rna_ShrinkwrapModifier_face_cull_set(PointerRNA *ptr, int value)
 {
   ShrinkwrapModifierData *swm = static_cast<ShrinkwrapModifierData *>(ptr->data);
   swm->shrinkOpts = (swm->shrinkOpts & ~MOD_SHRINKWRAP_CULL_TARGET_MASK) | value;
+}
+
+static bool rna_BooleanModifier_is_outdated_get(PointerRNA *ptr)
+{
+  return MOD_boolean_is_stale(*id_cast<const Object *>(ptr->owner_id),
+                              *static_cast<const ModifierData *>(ptr->data));
+}
+
+static bool rna_BooleanModifier_is_updating_get(PointerRNA *ptr)
+{
+  return MOD_boolean_is_busy(*id_cast<const Object *>(ptr->owner_id),
+                             *static_cast<const ModifierData *>(ptr->data));
 }
 
 static bool rna_MeshDeformModifier_is_bound_get(PointerRNA *ptr)
@@ -3958,6 +3971,20 @@ static void rna_def_modifier_boolean(BlenderRNA *brna)
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
 
   RNA_define_lib_overridable(false);
+
+  prop = RNA_def_property(srna, "is_outdated", PROP_BOOLEAN, PROP_NONE);
+  RNA_def_property_boolean_funcs(prop, "rna_BooleanModifier_is_outdated_get", nullptr);
+  RNA_def_property_clear_flag(prop, PROP_EDITABLE);
+  RNA_def_property_ui_text(prop,
+                           "Outdated",
+                           "The result is out of date: its inputs changed since it was computed "
+                           "and it is not being recomputed");
+
+  prop = RNA_def_property(srna, "is_updating", PROP_BOOLEAN, PROP_NONE);
+  RNA_def_property_boolean_funcs(prop, "rna_BooleanModifier_is_updating_get", nullptr);
+  RNA_def_property_clear_flag(prop, PROP_EDITABLE);
+  RNA_def_property_ui_text(
+      prop, "Updating", "The result is being recomputed in the background");
 }
 
 static void rna_def_modifier_array(BlenderRNA *brna)

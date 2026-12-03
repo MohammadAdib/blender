@@ -2856,6 +2856,16 @@ enum eScene_Flag : int {
 };
 ENUM_OPERATORS(eScene_Flag)
 
+/** #Scene::boolean_update_mode */
+enum eSceneBooleanUpdateMode : char {
+  /** Booleans are computed in a background job; the last result is shown until it finishes. */
+  SCE_BOOLEAN_UPDATE_BACKGROUND = 0,
+  /** Booleans keep their last result until they are explicitly recalculated. */
+  SCE_BOOLEAN_UPDATE_MANUAL = 1,
+  /** Booleans are computed immediately during evaluation (blocking). */
+  SCE_BOOLEAN_UPDATE_LIVE = 2,
+};
+
 /** #Scene::playback_loop_mode */
 enum eScenePlaybackLoopMode : uint8_t {
   SCE_LOOP_MODE_INFINITE = 0,
@@ -2906,7 +2916,8 @@ struct Scene {
   short flag = 0;
 
   DNA_DEPRECATED char use_nodes = 0;
-  char _pad3[1] = {};
+  /** #eSceneBooleanUpdateMode. */
+  char boolean_update_mode = 0;
 
   DNA_DEPRECATED struct bNodeTree *nodetree = nullptr;
   DNA_DEPRECATED struct bNodeTree *compositing_node_group = nullptr;
