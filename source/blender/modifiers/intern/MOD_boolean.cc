@@ -1535,6 +1535,33 @@ static Mesh *evaluate_with_cache(BooleanModifierData &bmd,
   const BooleanCacheKey key = cache_key(ctx, bmd.modifier);
   InputSignature signature = input_signature(in);
 
+  if (!(ctx.flag & MOD_APPLY_USECACHE)) {
+    /* One-off evaluations outside of the depsgraph (e.g. converting, or exporting an object with
+     * some modifiers disabled) need the result right away. Their inputs usually differ from the
+     * depsgraph's evaluation of the object: reuse a matching result, but leave the cache alone. */
+    {
+      std::unique_lock lock(state.mutex);
+      if (const std::unique_ptr<BooleanCacheEntry> *entry = state.entries.lookup_ptr(key)) {
+        if ((*entry)->result && signature_equal((*entry)->signature, signature)) {
+          Mesh *result = BKE_mesh_copy_for_eval(*(*entry)->result);
+          const std::string error = (*entry)->error;
+          lock.unlock();
+          return cached_result_finish(result, mesh, in, ctx, bmd.modifier, error);
+        }
+      }
+    }
+    std::string error;
+    Mesh *result = compute_boolean(in, error);
+    if (!error.empty()) {
+      BKE_modifier_set_error(ctx.object, &bmd.modifier, "%s", error.c_str());
+    }
+    if (result == nullptr) {
+      return &mesh;
+    }
+    result_params_update(*result, mesh, in);
+    return result;
+  }
+
   uint64_t generation;
   uint64_t seq;
   {

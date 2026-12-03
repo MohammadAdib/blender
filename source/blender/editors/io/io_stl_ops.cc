@@ -8,9 +8,16 @@
 
 #ifdef WITH_IO_STL
 
+#  include <cctype>
+#  include <string>
+
 #  include "BKE_context.hh"
 #  include "BKE_file_handler.hh"
+#  include "BKE_lib_id.hh"
+#  include "BKE_library.hh"
 #  include "BKE_report.hh"
+
+#  include "DNA_object_types.h"
 
 #  include "BLI_string.hh"
 #  include "BLI_string_utf8.hh"
@@ -21,6 +28,7 @@
 #  include "DNA_space_types.h"
 
 #  include "ED_fileselect.hh"
+#  include "ED_object.hh"
 #  include "ED_outliner.hh"
 
 #  include "RNA_access.hh"
@@ -54,8 +62,74 @@ static wmOperatorStatus wm_stl_export_invoke(bContext *C,
 {
   ED_fileselect_ensure_default_filepath(C, op, ".stl");
 
+  /* Export only the selection when mesh objects are selected. */
+  bool has_selected_mesh = false;
+  for (const Object *ob : ed::object::selected_objects_in_selection_order(
+           *CTX_data_main(C), CTX_data_scene(C), CTX_data_view_layer(C)))
+  {
+    has_selected_mesh |= ob->type == OB_MESH;
+  }
+  RNA_boolean_set(op->ptr, "export_selected_objects", has_selected_mesh);
+
   WM_event_add_fileselect(C, op);
   return OPERATOR_RUNNING_MODAL;
+}
+
+/** Start of the file name and its extension in \a path. */
+static std::pair<size_t, size_t> filepath_name_range(const std::string &path)
+{
+  const size_t name_start = path.find_last_of("/\\") + 1;
+  size_t extension_start = path.rfind('.');
+  if (extension_start == std::string::npos || extension_start <= name_start) {
+    extension_start = path.size();
+  }
+  return {name_start, extension_start};
+}
+
+/** The file name without directory and extension. */
+static std::string filepath_stem(const std::string &path)
+{
+  const auto [name_start, extension_start] = filepath_name_range(path);
+  return path.substr(name_start, extension_start - name_start);
+}
+
+/**
+ * File path for the object at \a index: the number at the end of the file name is incremented
+ * (keeping leading zeros), e.g. `fuse0.stl`, `fuse1.stl`, ... A number is appended when there is
+ * none, e.g. `fuse.stl`, `fuse1.stl`, ...
+ */
+static std::string filepath_increment(const std::string &path, const int index)
+{
+  if (index == 0) {
+    return path;
+  }
+  const auto [name_start, extension_start] = filepath_name_range(path);
+  size_t digits_start = extension_start;
+  while (digits_start > name_start && extension_start - digits_start < 18 &&
+         std::isdigit(static_cast<unsigned char>(path[digits_start - 1])))
+  {
+    digits_start--;
+  }
+  const std::string head = path.substr(0, digits_start);
+  const std::string extension = path.substr(extension_start);
+  if (digits_start == extension_start) {
+    return head + std::to_string(index) + extension;
+  }
+  const std::string digits = path.substr(digits_start, extension_start - digits_start);
+  std::string number = std::to_string(std::stoull(digits) + uint64_t(index));
+  if (number.size() < digits.size()) {
+    number.insert(0, digits.size() - number.size(), '0');
+  }
+  return head + number + extension;
+}
+
+static void rename_object_to_file(Main &bmain, Object &ob, const std::string &filepath)
+{
+  const std::string name = filepath_stem(filepath);
+  if (name.empty() || !ID_IS_EDITABLE(&ob.id) || name == BKE_id_name(ob.id)) {
+    return;
+  }
+  BKE_id_rename(bmain, ob.id, name);
 }
 
 static wmOperatorStatus wm_stl_export_exec(bContext *C, wmOperator *op)
@@ -75,15 +149,81 @@ static wmOperatorStatus wm_stl_export_exec(bContext *C, wmOperator *op)
   export_params.use_scene_unit = RNA_boolean_get(op->ptr, "use_scene_unit");
   export_params.ascii_format = RNA_boolean_get(op->ptr, "ascii_format");
   export_params.use_batch = RNA_boolean_get(op->ptr, "use_batch");
+  export_params.ignore_mirror = RNA_boolean_get(op->ptr, "ignore_mirror");
+  const bool use_increment_names = RNA_boolean_get(op->ptr, "use_increment_names");
+  const bool rename_objects = RNA_boolean_get(op->ptr, "rename_objects");
 
   RNA_string_get(op->ptr, "collection", export_params.collection);
 
+  char object_name[MAX_ID_NAME - 2];
+  RNA_string_get(op->ptr, "object_name", object_name);
+  if (object_name[0]) {
+    /* A single object by name, also when it is not selected (used by "Export All STLs"). */
+    Object *ob = reinterpret_cast<Object *>(
+        BKE_libblock_find_name(CTX_data_main(C), ID_OB, object_name));
+    if (ob == nullptr || ob->type != OB_MESH) {
+      BKE_reportf(op->reports, RPT_ERROR, "No mesh object named '%s'", object_name);
+      return OPERATOR_CANCELLED;
+    }
+    export_params.object_files.append({ob, export_params.filepath});
+  }
+  else if (use_increment_names) {
+    /* Each selected object to its own file, in the order they were selected. */
+    int index = 0;
+    for (Object *ob : ed::object::selected_objects_in_selection_order(
+             *CTX_data_main(C), CTX_data_scene(C), CTX_data_view_layer(C)))
+    {
+      if (ob->type == OB_MESH) {
+        export_params.object_files.append(
+            {ob, filepath_increment(export_params.filepath, index++)});
+      }
+    }
+    if (export_params.object_files.is_empty()) {
+      BKE_report(op->reports, RPT_ERROR, "No selected mesh objects to export");
+      return OPERATOR_CANCELLED;
+    }
+  }
+
+  Vector<Object *> exported_objects;
+  export_params.r_exported_objects = &exported_objects;
   export_params.reports = op->reports;
 
   STL_export(C, &export_params);
 
   if (BKE_reports_contain(op->reports, RPT_ERROR)) {
     return OPERATOR_CANCELLED;
+  }
+  if (!export_params.object_files.is_empty() && exported_objects.is_empty()) {
+    /* Nothing was written, the objects that were skipped are reported. */
+    return OPERATOR_CANCELLED;
+  }
+
+  if (rename_objects) {
+    Main &bmain = *CTX_data_main(C);
+    if (use_increment_names) {
+      for (const auto &[ob, filepath] : export_params.object_files) {
+        if (exported_objects.contains(ob)) {
+          rename_object_to_file(bmain, *ob, filepath);
+        }
+      }
+    }
+    else if (!export_params.use_batch && exported_objects.size() == 1) {
+      rename_object_to_file(bmain, *exported_objects.first(), export_params.filepath);
+    }
+    else if (exported_objects.size() > 1) {
+      BKE_report(op->reports,
+                 RPT_WARNING,
+                 "Objects not renamed: several objects were exported to one file");
+    }
+    WM_event_add_notifier(C, NC_ID | NA_RENAME, nullptr);
+  }
+
+  if (export_params.object_files.size() > 1) {
+    BKE_reportf(op->reports,
+                RPT_INFO,
+                "Exported %d objects to separate files",
+                int(exported_objects.size()));
+    return OPERATOR_FINISHED;
   }
 
   BKE_report(op->reports, RPT_INFO, "File exported successfully");
@@ -121,6 +261,11 @@ static void wm_stl_export_draw(bContext *C, wmOperator *op)
   if (ui::Layout *panel = layout.panel(C, "STL_export_geometry", false, IFACE_("Geometry"))) {
     ui::Layout &col = panel->column(false);
     col.prop(ptr, "apply_modifiers", UI_ITEM_NONE, IFACE_("Apply Modifiers"), ICON_NONE);
+    ui::Layout &sub = col.column(false);
+    sub.active_set(RNA_boolean_get(ptr, "apply_modifiers"));
+    sub.prop(ptr, "ignore_mirror", UI_ITEM_NONE, IFACE_("Ignore Mirror"), ICON_NONE);
+    col.prop(ptr, "use_increment_names", UI_ITEM_NONE, IFACE_("Increment File Names"), ICON_NONE);
+    col.prop(ptr, "rename_objects", UI_ITEM_NONE, IFACE_("Rename Objects"), ICON_NONE);
     col.prop(ptr, "evaluation_mode", UI_ITEM_NONE, IFACE_("Properties"), ICON_NONE);
   }
 }
@@ -159,7 +304,8 @@ void WM_OT_stl_export(wmOperatorType *ot)
   ot->ui = wm_stl_export_draw;
   ot->check = wm_stl_export_check;
 
-  ot->flag = OPTYPE_PRESET;
+  /* Undo: exported objects can be renamed. */
+  ot->flag = OPTYPE_PRESET | OPTYPE_UNDO;
 
   WM_operator_properties_filesel(ot,
                                  FILE_TYPE_FOLDER,
@@ -205,11 +351,37 @@ void WM_OT_stl_export(wmOperatorType *ot)
 
   RNA_def_boolean(
       ot->srna, "apply_modifiers", true, "Apply Modifiers", "Apply modifiers to exported meshes");
+  RNA_def_boolean(ot->srna,
+                  "ignore_mirror",
+                  false,
+                  "Ignore Mirror",
+                  "Don't apply the Mirror modifiers of exported objects, all other modifiers "
+                  "(e.g. booleans) are applied");
+  RNA_def_boolean(ot->srna,
+                  "use_increment_names",
+                  false,
+                  "Increment File Names",
+                  "Export each selected object to its own file, in the order they were selected. "
+                  "The first uses the file name, the following ones increment the number at its "
+                  "end (e.g. part0, part1, part2)");
+  RNA_def_boolean(ot->srna,
+                  "rename_objects",
+                  true,
+                  "Rename Objects",
+                  "Rename exported objects to the name of their file");
+
+  prop = RNA_def_string(ot->srna,
+                        "object_name",
+                        nullptr,
+                        MAX_ID_NAME - 2,
+                        "Object",
+                        "Export only the object with this name, also when it is not selected");
+  RNA_def_property_flag(prop, PropertyFlag(PROP_HIDDEN | PROP_SKIP_SAVE));
 
   RNA_def_enum(ot->srna,
                "evaluation_mode",
                io_stl_export_evaluation_mode,
-               DAG_EVAL_RENDER,
+               DAG_EVAL_VIEWPORT,
                "Object Properties",
                "Determines properties like object visibility, modifiers etc., where they differ "
                "for Render and Viewport");

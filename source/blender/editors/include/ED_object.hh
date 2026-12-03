@@ -256,6 +256,13 @@ void parent_clear(Main *bmain, Object *ob, int type);
  */
 void base_select(Base *base, eObjectSelect_Mode mode);
 /**
+ * The selected objects, in the order they were selected (objects selected in ways that are not
+ * tracked come last).
+ */
+Vector<Object *> selected_objects_in_selection_order(const Main &bmain,
+                                                     const Scene *scene,
+                                                     ViewLayer *view_layer);
+/**
  * Change active base, it includes the notifier
  */
 void base_activate(bContext *C, Base *base);

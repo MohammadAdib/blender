@@ -239,7 +239,6 @@ bool booleans_operator_needs_up_to_date(wmOperator *op)
     /* Exporters that evaluate in a depsgraph of their own compute booleans synchronously there,
      * finishing the viewport's booleans first would only duplicate that work. */
     if (STR_ELEM(idname,
-                 "WM_OT_stl_export",
                  "WM_OT_ply_export",
                  "WM_OT_usd_export",
                  "WM_OT_alembic_export"))

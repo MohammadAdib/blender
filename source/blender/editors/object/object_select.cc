@@ -6,9 +6,11 @@
  * \ingroup edobj
  */
 
+#include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
+#include <unordered_map>
 
 #include "MEM_guardedalloc.h"
 
@@ -70,6 +72,61 @@
 namespace blender::ed::object {
 
 /* -------------------------------------------------------------------- */
+/** \name Selection Order
+ *
+ * Blender doesn't store the order in which objects were selected. Remember it for operators that
+ * depend on it, e.g. exporting the selected objects to numbered files.
+ * \{ */
+
+/** Object session UID to the value of #selection_order_counter when it was selected. */
+static std::unordered_map<uint32_t, uint64_t> &selection_order_stamps()
+{
+  static std::unordered_map<uint32_t, uint64_t> stamps;
+  return stamps;
+}
+static uint64_t selection_order_counter = 0;
+
+static void selection_order_update(const Base &base, const bool was_selected)
+{
+  if (base.object == nullptr) {
+    return;
+  }
+  const uint32_t uid = base.object->id.session_uid;
+  const bool is_selected = (base.flag & BASE_SELECTED) != 0;
+  if (is_selected && !was_selected) {
+    selection_order_stamps()[uid] = ++selection_order_counter;
+  }
+  else if (!is_selected) {
+    selection_order_stamps().erase(uid);
+  }
+}
+
+Vector<Object *> selected_objects_in_selection_order(const Main &bmain,
+                                                     const Scene *scene,
+                                                     ViewLayer *view_layer)
+{
+  BKE_view_layer_synced_ensure(bmain, scene, view_layer);
+  Vector<Object *> objects;
+  for (Base &base : *BKE_view_layer_object_bases_get(view_layer)) {
+    if (base.flag & BASE_SELECTED) {
+      objects.append(base.object);
+    }
+  }
+  /* Objects selected in ways that are not tracked go last. */
+  const std::unordered_map<uint32_t, uint64_t> &stamps = selection_order_stamps();
+  auto stamp = [&](const Object *ob) {
+    const auto it = stamps.find(ob->id.session_uid);
+    return it == stamps.end() ? UINT64_MAX : it->second;
+  };
+  std::stable_sort(objects.begin(), objects.end(), [&](const Object *a, const Object *b) {
+    return stamp(a) < stamp(b);
+  });
+  return objects;
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
 /** \name Public Object Selection API
  * \{ */
 
@@ -80,6 +137,7 @@ void base_select(Base *base, eObjectSelect_Mode mode)
   }
 
   if (base) {
+    const bool was_selected = (base->flag & BASE_SELECTED) != 0;
     switch (mode) {
       case BA_SELECT:
         if ((base->flag & BASE_SELECTABLE) != 0) {
@@ -93,6 +151,7 @@ void base_select(Base *base, eObjectSelect_Mode mode)
         /* Never happens. */
         break;
     }
+    selection_order_update(*base, was_selected);
     BKE_scene_object_base_flag_sync_from_base(base);
   }
 }

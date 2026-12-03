@@ -8,7 +8,11 @@
 
 #pragma once
 
+#include <string>
+#include <utility>
+
 #include "BLI_path_utils.hh"
+#include "BLI_vector.hh"
 
 #include "DEG_depsgraph.hh"
 
@@ -19,6 +23,7 @@
 namespace blender {
 
 struct Mesh;
+struct Object;
 struct bContext;
 struct ReportList;
 
@@ -44,10 +49,19 @@ struct STLExportParams {
   bool export_selected_objects = false;
   bool use_scene_unit = false;
   bool apply_modifiers = true;
-  eEvaluationMode evaluation_mode = DAG_EVAL_RENDER;
+  /** Don't apply the Mirror modifiers of exported objects (other modifiers are applied). */
+  bool ignore_mirror = false;
+  eEvaluationMode evaluation_mode = DAG_EVAL_VIEWPORT;
   bool ascii_format = false;
   bool use_batch = false;
   char collection[MAX_ID_NAME - 2] = "";
+  /**
+   * When not empty, export these (original) objects, each to its own file, instead of the
+   * objects of the scene or collection.
+   */
+  Vector<std::pair<Object *, std::string>> object_files;
+  /** Optionally filled with the (original) objects that were exported. */
+  Vector<Object *> *r_exported_objects = nullptr;
 
   ReportList *reports = nullptr;
 };

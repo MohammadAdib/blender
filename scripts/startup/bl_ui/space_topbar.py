@@ -506,6 +506,7 @@ class TOPBAR_MT_file_export(Menu):
                 text=FileHandler.label_with_extensions("IO_FH_stl"),
                 translate=False,
             )
+            self.layout.operator("wm.stl_export_all", text="Export All STLs")
         if bpy.app.build_options.opentimelineio:
             self.layout.operator(
                 "wm.otio_export",
