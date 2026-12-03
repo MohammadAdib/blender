@@ -1137,6 +1137,10 @@ class VIEW3D_HT_header(Header):
         # Boolean modifier updates.
         VIEW3D_HT_header.draw_boolean_status(layout, context)
 
+        # STEP/IGES import running in the background.
+        from bl_operators.cad_import import draw_progress
+        draw_progress(layout)
+
         # Viewport Settings
         layout.popover(
             panel="VIEW3D_PT_object_type_visibility",

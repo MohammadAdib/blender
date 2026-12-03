@@ -437,6 +437,11 @@ class TOPBAR_MT_file_import(Menu):
                 text=FileHandler.label_with_extensions("IO_FH_stl"),
                 translate=False,
             )
+        self.layout.operator(
+            "import_scene.step_iges",
+            text="STEP/IGES (.step, .stp, .iges, .igs)",
+            translate=False,
+        )
 
         if bpy.app.build_options.io_fbx:
             self.layout.operator(
