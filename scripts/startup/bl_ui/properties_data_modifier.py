@@ -160,6 +160,7 @@ class OBJECT_MT_modifier_add_generate(ModifierAddMenu, Menu):
             self.operator_modifier_add(layout, 'DECIMATE')
             self.operator_modifier_add(layout, 'EDGE_SPLIT')
         if ob_type == 'MESH':
+            self.operator_modifier_add(layout, 'FILLET')
             self.operator_modifier_add(layout, 'MASK')
         if ob_type in {'MESH', 'CURVE', 'FONT', 'SURFACE'}:
             self.operator_modifier_add(layout, 'MIRROR')

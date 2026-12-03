@@ -165,6 +165,12 @@ const EnumPropertyItem rna_enum_object_modifier_type_items[] = {
      ICON_MOD_EDGESPLIT,
      "Edge Split",
      "Split away joined faces at the edges"},
+    {eModifierType_Fillet,
+     "FILLET",
+     ICON_MOD_BEVEL,
+     "Fillet",
+     "Add a rounded fillet where the object meets a target object, so they can be joined with a "
+     "Boolean union"},
     {eModifierType_Nodes, "NODES", ICON_GEOMETRY_NODES, "Geometry Nodes", ""},
     {eModifierType_Mask,
      "MASK",
@@ -3226,6 +3232,49 @@ static void rna_def_modifier_build(BlenderRNA *brna)
   prop = RNA_def_property(srna, "seed", PROP_INT, PROP_NONE);
   RNA_def_property_range(prop, 1, MAXFRAMEF);
   RNA_def_property_ui_text(prop, "Seed", "Seed for random if used");
+  RNA_def_property_update(prop, 0, "rna_Modifier_update");
+
+  RNA_define_lib_overridable(false);
+}
+
+static void rna_def_modifier_fillet(BlenderRNA *brna)
+{
+  StructRNA *srna;
+  PropertyRNA *prop;
+
+  srna = RNA_def_struct(brna, "FilletModifier", "Modifier");
+  RNA_def_struct_ui_text(srna,
+                         "Fillet Modifier",
+                         "Add a rounded fillet where the object meets a target object, so they "
+                         "can be joined with a Boolean union");
+  RNA_def_struct_sdna(srna, "FilletModifierData");
+  RNA_def_struct_ui_icon(srna, ICON_MOD_BEVEL);
+
+  RNA_define_lib_overridable(true);
+
+  prop = RNA_def_property(srna, "object", PROP_POINTER, PROP_NONE);
+  RNA_def_property_ui_text(
+      prop,
+      "Target",
+      "Mesh object the fillet blends into (its mesh is used without its modifiers)");
+  RNA_def_property_pointer_funcs(prop, nullptr, nullptr, nullptr, "rna_Mesh_object_poll");
+  RNA_def_property_flag(prop, PROP_EDITABLE | PROP_ID_SELF_CHECK);
+  RNA_def_property_update(prop, 0, "rna_Modifier_dependency_update");
+
+  prop = RNA_def_property(srna, "radius", PROP_FLOAT, PROP_DISTANCE);
+  RNA_def_property_range(prop, 0.0f, FLT_MAX);
+  RNA_def_property_ui_range(prop, 0.0f, 100.0f, 10, 3);
+  RNA_def_property_ui_text(
+      prop, "Radius", "Radius of the ball rolled along the corner between the object and target");
+  RNA_def_property_update(prop, 0, "rna_Modifier_update");
+
+  prop = RNA_def_property(srna, "resolution", PROP_INT, PROP_NONE);
+  RNA_def_property_range(prop, 2, 64);
+  RNA_def_property_ui_range(prop, 2, 24, 1, -1);
+  RNA_def_property_ui_text(prop,
+                           "Resolution",
+                           "Detail of the fillet in voxels per radius, higher values give a "
+                           "smoother fillet but take longer to compute");
   RNA_def_property_update(prop, 0, "rna_Modifier_update");
 
   RNA_define_lib_overridable(false);
@@ -11692,6 +11741,7 @@ void RNA_def_modifier(BlenderRNA *brna)
   rna_def_modifier_hook(brna);
   rna_def_modifier_softbody(brna);
   rna_def_modifier_boolean(brna);
+  rna_def_modifier_fillet(brna);
   rna_def_modifier_array(brna);
   rna_def_modifier_edgesplit(brna);
   rna_def_modifier_displace(brna);

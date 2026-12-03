@@ -34,6 +34,7 @@ set(SRC
   intern/MOD_dynamicpaint.cc
   intern/MOD_edgesplit.cc
   intern/MOD_explode.cc
+  intern/MOD_fillet.cc
   intern/MOD_fluid.cc
   intern/MOD_grease_pencil_armature.cc
   intern/MOD_grease_pencil_array.cc
@@ -118,6 +119,7 @@ set(SRC
   intern/lineart/lineart_util.cc
 
   MOD_boolean.hh
+  MOD_fillet.hh
   MOD_modifiertypes.hh
   MOD_nodes.hh
   intern/MOD_grease_pencil_util.hh

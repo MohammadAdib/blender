@@ -125,6 +125,7 @@ enum ModifierType : int {
   eModifierType_GreasePencilBuild = 84,
   eModifierType_GreasePencilSimplify = 85,
   eModifierType_GreasePencilTexture = 86,
+  eModifierType_Fillet = 87,
   NUM_MODIFIER_TYPES,
 };
 
@@ -1048,6 +1049,19 @@ struct BooleanModifierData {
   BooleanModifierFlag flag = eBooleanModifierFlag_Object;
   BooleanModifierBMeshFlag bm_flag = {};
   char _pad[7] = {};
+};
+
+struct FilletModifierData {
+  DNA_DEFINE_CXX_METHODS(FilletModifierData)
+
+  ModifierData modifier;
+
+  /** The object the fillet blends into, its mesh is used without its modifiers. */
+  struct Object *object = nullptr;
+  /** Radius of the ball rolled along the corner between the two objects. */
+  float radius = 2.0f;
+  /** Voxels per radius used to compute the fillet. */
+  int resolution = 8;
 };
 
 struct MDefInfluence {

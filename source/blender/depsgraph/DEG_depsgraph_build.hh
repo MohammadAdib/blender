@@ -160,6 +160,15 @@ void DEG_add_vfont_relation(DepsNodeHandle *handle, VFont *vfont, const char *de
 void DEG_add_generic_id_relation(DepsNodeHandle *node_handle, ID *id, const char *description);
 
 /**
+ * Adds relation from the geometry of an object data-block (e.g. a mesh), without the modifiers of
+ * the objects using it. For reading another object's base geometry without depending on its
+ * evaluated geometry, which could create a dependency cycle.
+ */
+void DEG_add_object_data_geometry_relation(DepsNodeHandle *node_handle,
+                                           ID *object_data,
+                                           const char *description);
+
+/**
  * Special function which is used from modifiers' #update_depsgraph() callback
  * to indicate that the modifier needs to know transformation of the object
  * which that modifier belongs to.

@@ -34,6 +34,7 @@
 #include "RNA_access.hh"
 
 #include "MOD_boolean.hh"
+#include "MOD_fillet.hh"
 
 #include "ED_object.hh"
 #include "ED_screen.hh"
@@ -205,6 +206,19 @@ static double boolean_async_timer(uintptr_t /*uuid*/, void * /*user_data*/)
   /* Results of a job that already ended. */
   boolean_results_publish();
 
+  /* Fillets keep their last result during transforms, update them when the transform ends. */
+  if (G.moving == 0) {
+    const Vector<uint32_t> outdated = MOD_fillet_take_outdated_objects();
+    for (const uint32_t uid : outdated) {
+      if (ID *id = BKE_libblock_find_session_uid(bmain, ID_OB, uid)) {
+        DEG_id_tag_update(id, ID_RECALC_GEOMETRY);
+      }
+    }
+    if (!outdated.is_empty()) {
+      WM_main_add_notifier(NC_OBJECT | ND_MODIFIER, nullptr);
+    }
+  }
+
   /* Booleans don't update automatically in edit mode, catch up when leaving it. */
   static bool was_in_edit_mode = false;
   const bool in_edit_mode = any_window_in_edit_mode(*wm);
@@ -223,6 +237,7 @@ static double boolean_async_timer(uintptr_t /*uuid*/, void * /*user_data*/)
 void booleans_async_init()
 {
   MOD_boolean_cache_init();
+  MOD_fillet_cache_init();
   const uintptr_t uuid = uintptr_t(&boolean_job_owner);
   if (!BLI_timer_is_registered(uuid)) {
     BLI_timer_register(uuid, boolean_async_timer, nullptr, nullptr, boolean_timer_interval, true);

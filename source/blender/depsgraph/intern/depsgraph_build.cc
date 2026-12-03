@@ -237,6 +237,16 @@ void DEG_add_generic_id_relation(DepsNodeHandle *node_handle, ID *id, const char
   deg_node_handle->builder->add_node_handle_relation(operation_key, deg_node_handle, description);
 }
 
+void DEG_add_object_data_geometry_relation(DepsNodeHandle *node_handle,
+                                           ID *object_data,
+                                           const char *description)
+{
+  deg::OperationKey geometry_key(
+      object_data, deg::NodeType::GEOMETRY, deg::OperationCode::GEOMETRY_EVAL_DONE);
+  deg::DepsNodeHandle *deg_node_handle = get_node_handle(node_handle);
+  deg_node_handle->builder->add_node_handle_relation(geometry_key, deg_node_handle, description);
+}
+
 void DEG_add_depends_on_transform_relation(DepsNodeHandle *node_handle, const char *description)
 {
   deg::DepsNodeHandle *deg_node_handle = get_node_handle(node_handle);
