@@ -105,11 +105,18 @@ jobs:
           for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set VSDIR=%%i
           call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat"
           cd build_windows_x64_vc17_Release
-          cpack -G WIX -C Release || exit /b 1
-          cpack -G ZIP -C Release || exit /b 1
+          rem WiX 3 can't handle paths longer than 260 characters: stage packages in a short directory.
+          set PK=%RUNNER_TEMP%\pk
+          cpack -G ZIP -C Release -B "%PK%" -D CPACK_PACKAGE_FILE_NAME=Blender-Mo-Edition-%VERSION%-windows-x64 || exit /b 1
+          rem -fips: the runners enforce FIPS-compliant algorithms. -sval: skip ICE validation.
+          cpack -G WIX -C Release -B "%PK%" -D CPACK_PACKAGE_FILE_NAME=b -D CPACK_WIX_CANDLE_EXTRA_FLAGS=-fips "-D CPACK_WIX_LIGHT_EXTRA_FLAGS=-dcl:medium;-sval"
+          if errorlevel 1 (
+            findstr /i /c:"error" "%PK%\_CPack_Packages\Windows\WIX\wix.log"
+            exit /b 1
+          )
           mkdir ..\dist
-          for %%f in (*.msi) do copy "%%f" "..\dist\Blender-Mo-Edition-%VERSION%-windows-x64.msi"
-          for %%f in (*.zip) do copy "%%f" "..\dist\Blender-Mo-Edition-%VERSION%-windows-x64-portable.zip"
+          copy "%PK%\Blender-Mo-Edition-%VERSION%-windows-x64.zip" "..\dist\Blender-Mo-Edition-%VERSION%-windows-x64-portable.zip" || exit /b 1
+          copy "%PK%\b.msi" "..\dist\Blender-Mo-Edition-%VERSION%-windows-x64.msi" || exit /b 1
           dir ..\dist
 
       - uses: actions/upload-artifact@v4
@@ -189,7 +196,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential git git-lfs cmake ninja-build python3 \
+            build-essential gcc-14 g++-14 git git-lfs cmake ninja-build python3 \
             libx11-dev libxxf86vm-dev libxcursor-dev libxi-dev libxrandr-dev libxinerama-dev \
             libegl-dev libwayland-dev wayland-protocols libxkbcommon-dev libdbus-1-dev \
             libdecor-0-dev linux-libc-dev libvulkan-dev
@@ -205,15 +212,42 @@ jobs:
           git config lfs.url "$BLENDER_LFS_URL"
           bash .github/scripts/lfs_pull.sh . --exclude="tests/**"
 
+      # Downloading the libraries is slow from the Linux runners, keep them between builds.
+      - name: Library version
+        id: libs
+        working-directory: blender
+        run: echo "sha=$(git ls-tree HEAD lib/linux_x64 | awk '{print $3}')" >> "$GITHUB_OUTPUT"
+
+      - name: Restore precompiled libraries
+        id: libs-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: blender/lib/linux_x64
+          key: libs-linux_x64-${{ steps.libs.outputs.sha }}
+
       - name: Fetch precompiled libraries
+        if: steps.libs-cache.outputs.cache-hit != 'true'
         working-directory: blender
         run: |
           git config --local submodule.lib/linux_x64.update checkout
           GIT_LFS_SKIP_SMUDGE=1 git submodule update --init lib/linux_x64
           bash .github/scripts/lfs_pull.sh lib/linux_x64
+          # Only the files are needed, the submodule link would be broken when restored.
+          rm -f lib/linux_x64/.git
+
+      - name: Save precompiled libraries
+        if: steps.libs-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: blender/lib/linux_x64
+          key: libs-linux_x64-${{ steps.libs.outputs.sha }}
 
       - name: Build
         working-directory: blender
+        env:
+          # Blender requires GCC 14 or newer.
+          CC: gcc-14
+          CXX: g++-14
         run: make ninja BUILD_DIR="$GITHUB_WORKSPACE/build"
 
       - name: Package archive
