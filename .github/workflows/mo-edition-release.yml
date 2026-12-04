@@ -1,5 +1,5 @@
-# Builds Blender Mo Edition installers on every push to main and publishes them to a single,
-# rolling GitHub release (tag `mo-edition`), replacing the previous installers.
+# Builds Blender Mo Edition installers on every push to main and publishes them as a single,
+# rolling GitHub release (tag `mo-edition`) that replaces the previous one.
 
 name: Mo Edition Release
 
@@ -280,7 +280,7 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Update the rolling release
+      - name: Replace the rolling release
         run: |
           repo="$GITHUB_REPOSITORY"
           title="Blender ${VERSION} Mo Edition"
@@ -301,6 +301,21 @@ jobs:
           \`xattr -dr com.apple.quarantine "/Applications/Blender Mo Edition.app"\`.
           EOF
 
+          # The previous release is replaced by a new one (instead of being edited), so the release
+          # shows when this build went live. The new release is prepared as a draft with all the
+          # installers first, so the release is only missing for a moment.
+
+          # Drafts left behind by runs that were canceled or failed.
+          gh release list -R "$repo" --json tagName,isDraft \
+            -q ".[] | select(.isDraft and (.tagName | startswith(\"${RELEASE_TAG}-\"))) | .tagName" |
+            while read -r tag; do
+              gh release delete "$tag" -R "$repo" --yes
+            done
+
+          draft_tag="${RELEASE_TAG}-${SHORT_SHA}"
+          gh release create "$draft_tag" -R "$repo" --draft --target "$GITHUB_SHA" \
+            --title "$title" --notes-file notes.md dist/*
+
           # Point the tag at this commit (create it the first time).
           if gh api "repos/${repo}/git/refs/tags/${RELEASE_TAG}" > /dev/null 2>&1; then
             gh api -X PATCH "repos/${repo}/git/refs/tags/${RELEASE_TAG}" -f sha="$GITHUB_SHA" -F force=true > /dev/null
@@ -308,17 +323,8 @@ jobs:
             gh api -X POST "repos/${repo}/git/refs" -f ref="refs/tags/${RELEASE_TAG}" -f sha="$GITHUB_SHA" > /dev/null
           fi
 
+          # Remove the previous release (keeping the tag), then publish the new one in its place.
           if gh release view "$RELEASE_TAG" -R "$repo" > /dev/null 2>&1; then
-            gh release edit "$RELEASE_TAG" -R "$repo" --title "$title" --notes-file notes.md --latest
-          else
-            gh release create "$RELEASE_TAG" -R "$repo" --title "$title" --notes-file notes.md --latest
+            gh release delete "$RELEASE_TAG" -R "$repo" --yes
           fi
-
-          # Upload the new installers, then remove the ones that are not part of this build.
-          gh release upload "$RELEASE_TAG" -R "$repo" dist/* --clobber
-          new_assets=$(cd dist && ls)
-          gh release view "$RELEASE_TAG" -R "$repo" --json assets -q '.assets[].name' | while read -r asset; do
-            if ! grep -qxF "$asset" <<< "$new_assets"; then
-              gh release delete-asset "$RELEASE_TAG" "$asset" -R "$repo" -y
-            fi
-          done
+          gh release edit "$draft_tag" -R "$repo" --tag "$RELEASE_TAG" --draft=false --latest
