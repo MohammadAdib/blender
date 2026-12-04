@@ -309,7 +309,9 @@ jobs:
           gh release list -R "$repo" --json tagName,isDraft \
             -q ".[] | select(.isDraft and (.tagName | startswith(\"${RELEASE_TAG}-\"))) | .tagName" |
             while read -r tag; do
-              gh release delete "$tag" -R "$repo" --yes
+              if [ -n "$tag" ]; then
+                gh release delete "$tag" -R "$repo" --yes || true
+              fi
             done
 
           draft_tag="${RELEASE_TAG}-${SHORT_SHA}"
@@ -327,4 +329,9 @@ jobs:
           if gh release view "$RELEASE_TAG" -R "$repo" > /dev/null 2>&1; then
             gh release delete "$RELEASE_TAG" -R "$repo" --yes
           fi
-          gh release edit "$draft_tag" -R "$repo" --tag "$RELEASE_TAG" --draft=false --latest
+          if ! gh release edit "$draft_tag" -R "$repo" --tag "$RELEASE_TAG" --draft=false --latest; then
+            # Never leave the release missing: create it directly (uploading the installers again).
+            gh release delete "$draft_tag" -R "$repo" --yes || true
+            gh release create "$RELEASE_TAG" -R "$repo" --verify-tag --title "$title" --notes-file notes.md \
+              --latest dist/*
+          fi
