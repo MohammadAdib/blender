@@ -1876,7 +1876,15 @@ def km_view3d(params):
             ("wm.context_toggle", {"type": 'ACCENT_GRAVE', "value": 'PRESS', "ctrl": True},
              {"properties": [("data_path", "space_data.show_gizmo")]}),
             op_menu_pie("VIEW3D_MT_pivot_pie", {"type": 'PERIOD', "value": 'PRESS'}),
-            op_menu_pie("VIEW3D_MT_orientations_pie", {"type": 'COMMA', "value": 'PRESS'}),
+            # Tapping the key switches the transform orientation between Global and Local, dragging
+            # opens the pie with all orientations.
+            op_menu_pie("VIEW3D_MT_orientations_pie", {"type": 'COMMA', "value": 'CLICK_DRAG'}),
+            ("wm.context_toggle_enum", {"type": 'COMMA', "value": 'CLICK'},
+             {"properties": [
+                 ("data_path", "scene.transform_orientation_slots[0].type"),
+                 ("value_1", 'GLOBAL'),
+                 ("value_2", 'LOCAL'),
+             ]}),
             op_menu_pie(
                 "VIEW3D_MT_shading_pie" if not params.use_v3d_shade_ex_pie else
                 "VIEW3D_MT_shading_ex_pie",

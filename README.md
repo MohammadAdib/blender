@@ -60,6 +60,8 @@ Changes from Blender
 
 ### Interface
 
+- Tapping `,` in the 3D Viewport switches the transform orientation between Global and Local,
+  holding `,` and moving the mouse opens the orientation pie menu.
 - Default theme: "17 Dark", with every color one step lighter (`#171717` becomes `#181818`).
 - Named "Blender Mo Edition" (window title, splash screen, installers).
 
