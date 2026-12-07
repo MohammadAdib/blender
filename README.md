@@ -43,8 +43,9 @@ Changes from Blender
   - **Increment File Names**: exporting `fuse0.stl` with several objects selected also writes
     `fuse1.stl`, `fuse2.stl`, ... in the order the objects were selected.
   - **Rename Objects** (on by default): exported objects are renamed after their file.
-- **File > Export > Export All STLs**: choose a folder, every STL file in it and its subfolders
-  whose name matches an object is exported again from that object.
+- **File > Export > Replace All STLs**: choose a folder, every STL file in it and its subfolders
+  whose name matches an object is exported again from that object. **Selection Only** (on by
+  default) limits this to the selected objects.
 
 ### Objects
 

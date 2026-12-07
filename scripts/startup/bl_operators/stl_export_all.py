@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 """
-Export All STLs: find the STL files in a folder and its sub-folders, and replace every file that
-has the name of an object with a new export of that object.
+Replace All STLs: find the STL files in a folder and its sub-folders, and replace every file that
+has the name of an object (optionally only selected objects) with a new export of that object.
 """
 
 import os
@@ -40,7 +40,7 @@ class WM_OT_stl_export_all(Operator):
     """Replace the STL files in a folder (and its sub-folders) that have the name of an object """ \
         """with a new export of that object"""
     bl_idname = "wm.stl_export_all"
-    bl_label = "Export All STLs"
+    bl_label = "Replace All STLs"
     # Undo: one step for all exports, which can rename nothing but are undo operators themselves.
     bl_options = {'REGISTER', 'UNDO'}
 
@@ -51,6 +51,11 @@ class WM_OT_stl_export_all(Operator):
     filter_folder: BoolProperty(default=True, options={'HIDDEN'})
     filter_glob: StringProperty(default="*.stl", options={'HIDDEN'})
 
+    export_selected_objects: BoolProperty(
+        name="Selection Only",
+        description="Only replace the files of selected objects",
+        default=True,
+    )
     apply_modifiers: BoolProperty(
         name="Apply Modifiers",
         description="Apply modifiers to exported meshes",
@@ -96,6 +101,9 @@ class WM_OT_stl_export_all(Operator):
         layout.use_property_decorate = False
 
         col = layout.column()
+        col.prop(self, "export_selected_objects")
+
+        col = layout.column()
         col.prop(self, "ascii_format", text="ASCII")
         col.prop(self, "global_scale")
         col.prop(self, "use_scene_unit")
@@ -115,13 +123,18 @@ class WM_OT_stl_export_all(Operator):
             self.report({'ERROR'}, rpt_("Folder not found: {:s}").format(directory))
             return {'CANCELLED'}
 
+        view_layer = context.view_layer
         meshes = [ob for ob in bpy.data.objects if ob.type == 'MESH']
         by_name = {ob.name: ob for ob in meshes}
         by_lower_name = {}
         for ob in meshes:
             by_lower_name.setdefault(ob.name.lower(), []).append(ob)
+        if self.export_selected_objects:
+            selected = {ob for ob in meshes if ob.name in view_layer.objects and ob.select_get(view_layer=view_layer)}
+            if not selected:
+                self.report({'ERROR'}, rpt_("No selected mesh objects (turn off Selection Only to replace all files)"))
+                return {'CANCELLED'}
 
-        view_layer = context.view_layer
         exported = 0
         skipped = []
         failed = []
@@ -135,6 +148,8 @@ class WM_OT_stl_export_all(Operator):
                 ob = candidates[0] if len(candidates) == 1 else None
             if ob is None:
                 unmatched += 1
+                continue
+            if self.export_selected_objects and ob not in selected:
                 continue
             if ob.name not in view_layer.objects or not ob.visible_get(view_layer=view_layer):
                 # Hidden objects aren't evaluated, keep their file.

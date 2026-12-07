@@ -158,7 +158,7 @@ static wmOperatorStatus wm_stl_export_exec(bContext *C, wmOperator *op)
   char object_name[MAX_ID_NAME - 2];
   RNA_string_get(op->ptr, "object_name", object_name);
   if (object_name[0]) {
-    /* A single object by name, also when it is not selected (used by "Export All STLs"). */
+    /* A single object by name, also when it is not selected (used by "Replace All STLs"). */
     Object *ob = reinterpret_cast<Object *>(
         BKE_libblock_find_name(CTX_data_main(C), ID_OB, object_name));
     if (ob == nullptr || ob->type != OB_MESH) {
