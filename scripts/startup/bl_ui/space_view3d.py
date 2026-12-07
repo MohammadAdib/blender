@@ -3327,6 +3327,9 @@ class VIEW3D_MT_object_context_menu(Menu):
                 operator_context = layout.operator_context
                 layout.operator_context = 'INVOKE_REGION_WIN'
                 layout.operator("object.replace_with_stl", text="Replace with STL...")
+                if bpy.app.build_options.io_stl:
+                    props = layout.operator("wm.stl_export", text="Export as STL...")
+                    props.force_selection_only = True
                 layout.operator_context = operator_context
 
             if (obj.type in {

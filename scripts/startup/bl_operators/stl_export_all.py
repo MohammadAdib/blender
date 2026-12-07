@@ -65,7 +65,7 @@ class WM_OT_stl_export_all(Operator):
         name="Ignore Mirror",
         description="Don't apply the Mirror modifiers of exported objects, all other modifiers (e.g. booleans) "
         "are applied",
-        default=False,
+        default=True,
     )
     evaluation_mode: EnumProperty(
         name="Object Properties",

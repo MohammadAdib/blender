@@ -39,10 +39,12 @@ Changes from Blender
   - Uses the viewport's evaluated geometry, so objects with many booleans export quickly.
     Properties default to Viewport.
   - **Selection Only** is on when objects are selected.
-  - **Ignore Mirror**: apply all modifiers except Mirror.
+  - **Ignore Mirror** (on by default): apply all modifiers except Mirror.
   - **Increment File Names**: exporting `fuse0.stl` with several objects selected also writes
     `fuse1.stl`, `fuse2.stl`, ... in the order the objects were selected.
   - **Rename Objects** (on by default): exported objects are renamed after their file.
+  - **Export as STL...** in the object's right-click menu: the same export, named after the active
+    object, with Selection Only always on.
 - **File > Export > Replace All STLs**: choose a folder, every STL file in it and its subfolders
   whose name matches an object is exported again from that object. **Selection Only** (on by
   default) limits this to the selected objects.

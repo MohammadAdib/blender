@@ -56,20 +56,53 @@ static const EnumPropertyItem io_stl_export_evaluation_mode[] = {
      "will not be evaluated)"},
     {0, nullptr, 0, nullptr, nullptr}};
 
+static bool has_selected_mesh(bContext *C)
+{
+  for (const Object *ob : ed::object::selected_objects_in_selection_order(
+           *CTX_data_main(C), CTX_data_scene(C), CTX_data_view_layer(C)))
+  {
+    if (ob->type == OB_MESH) {
+      return true;
+    }
+  }
+  return false;
+}
+
 static wmOperatorStatus wm_stl_export_invoke(bContext *C,
                                              wmOperator *op,
                                              const wmEvent * /*event*/)
 {
   ED_fileselect_ensure_default_filepath(C, op, ".stl");
 
-  /* Export only the selection when mesh objects are selected. */
-  bool has_selected_mesh = false;
-  for (const Object *ob : ed::object::selected_objects_in_selection_order(
-           *CTX_data_main(C), CTX_data_scene(C), CTX_data_view_layer(C)))
-  {
-    has_selected_mesh |= ob->type == OB_MESH;
+  if (RNA_boolean_get(op->ptr, "force_selection_only")) {
+    /* Exporting the selected objects (from the object context menu). */
+    if (!has_selected_mesh(C)) {
+      BKE_report(op->reports, RPT_ERROR, "No selected mesh objects to export");
+      return OPERATOR_CANCELLED;
+    }
+    RNA_boolean_set(op->ptr, "export_selected_objects", true);
+    /* Name the file after the active object. */
+    const Object *active = CTX_data_active_object(C);
+    if (active && active->type == OB_MESH &&
+        ed::object::selected_objects_in_selection_order(
+            *CTX_data_main(C), CTX_data_scene(C), CTX_data_view_layer(C))
+            .contains(const_cast<Object *>(active)))
+    {
+      char name[FILE_MAXFILE];
+      STRNCPY(name, BKE_id_name(active->id));
+      BLI_path_make_safe_filename(name);
+      char filename[FILE_MAXFILE];
+      SNPRINTF(filename, "%s.stl", name);
+      char filepath[FILE_MAX];
+      RNA_string_get(op->ptr, "filepath", filepath);
+      BLI_path_filename_ensure(filepath, sizeof(filepath), filename);
+      RNA_string_set(op->ptr, "filepath", filepath);
+    }
   }
-  RNA_boolean_set(op->ptr, "export_selected_objects", has_selected_mesh);
+  else {
+    /* Export only the selection when mesh objects are selected. */
+    RNA_boolean_set(op->ptr, "export_selected_objects", has_selected_mesh(C));
+  }
 
   WM_event_add_fileselect(C, op);
   return OPERATOR_RUNNING_MODAL;
@@ -152,6 +185,13 @@ static wmOperatorStatus wm_stl_export_exec(bContext *C, wmOperator *op)
   export_params.ignore_mirror = RNA_boolean_get(op->ptr, "ignore_mirror");
   const bool use_increment_names = RNA_boolean_get(op->ptr, "use_increment_names");
   const bool rename_objects = RNA_boolean_get(op->ptr, "rename_objects");
+  if (RNA_boolean_get(op->ptr, "force_selection_only")) {
+    if (!has_selected_mesh(C)) {
+      BKE_report(op->reports, RPT_ERROR, "No selected mesh objects to export");
+      return OPERATOR_CANCELLED;
+    }
+    export_params.export_selected_objects = true;
+  }
 
   RNA_string_get(op->ptr, "collection", export_params.collection);
 
@@ -249,7 +289,11 @@ static void wm_stl_export_draw(bContext *C, wmOperator *op)
       col.prop(ptr, "use_batch", UI_ITEM_NONE, IFACE_("Batch"), ICON_NONE);
 
       sub = &col.column(false, IFACE_("Include"));
-      sub->prop(ptr, "export_selected_objects", UI_ITEM_NONE, IFACE_("Selection Only"), ICON_NONE);
+      /* Exporting the selection from the object context menu: it can't be turned off. */
+      ui::Layout &selection = sub->column(false);
+      selection.enabled_set(!RNA_boolean_get(ptr, "force_selection_only"));
+      selection.prop(
+          ptr, "export_selected_objects", UI_ITEM_NONE, IFACE_("Selection Only"), ICON_NONE);
     }
 
     sub->prop(ptr, "global_scale", UI_ITEM_NONE, IFACE_("Scale"), ICON_NONE);
@@ -353,7 +397,7 @@ void WM_OT_stl_export(wmOperatorType *ot)
       ot->srna, "apply_modifiers", true, "Apply Modifiers", "Apply modifiers to exported meshes");
   RNA_def_boolean(ot->srna,
                   "ignore_mirror",
-                  false,
+                  true,
                   "Ignore Mirror",
                   "Don't apply the Mirror modifiers of exported objects, all other modifiers "
                   "(e.g. booleans) are applied");
@@ -376,6 +420,14 @@ void WM_OT_stl_export(wmOperatorType *ot)
                         MAX_ID_NAME - 2,
                         "Object",
                         "Export only the object with this name, also when it is not selected");
+  RNA_def_property_flag(prop, PropertyFlag(PROP_HIDDEN | PROP_SKIP_SAVE));
+
+  prop = RNA_def_boolean(ot->srna,
+                         "force_selection_only",
+                         false,
+                         "Force Selection Only",
+                         "Always export only the selected objects, Selection Only can't be "
+                         "turned off (used by the object context menu)");
   RNA_def_property_flag(prop, PropertyFlag(PROP_HIDDEN | PROP_SKIP_SAVE));
 
   RNA_def_enum(ot->srna,
